@@ -373,7 +373,7 @@ func _process(delta: float) -> void:
 	player.cam.v_offset = randf_range(-sh, sh)
 
 	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
-	env.glow_intensity = 0.9 + f * 0.8
+	env.glow_intensity = 0.85 + f * 0.45
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
 	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * (0.35 if player.huffing else 1.0)

@@ -63,10 +63,26 @@ func _process(delta: float) -> void:
 		var n: Node3D = s[0]
 		if is_instance_valid(n):
 			n.rotation += (s[1] as Vector3) * delta
+	# bad bulbs: mostly steady, now and then a short brown-out. time-based and smoothed,
+	# so it never strobes (the old per-frame random dip did, worse at high fps)
 	for l in flicker_lights:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
-		light.light_energy = base * (0.15 if rng.randf() < 0.04 else 1.0)
+		var k: float = light.get_meta("k", 1.0)
+		var target: float = light.get_meta("target", 1.0)
+		var hold: float = light.get_meta("hold", rng.randf_range(0.5, 3.0)) - delta
+		if hold <= 0.0:
+			if target < 1.0 or rng.randf() > 0.6:
+				target = 1.0
+				hold = rng.randf_range(0.8, 3.5)
+			else:
+				target = rng.randf_range(0.45, 0.7)
+				hold = rng.randf_range(0.08, 0.3)
+		k = lerpf(k, target, minf(1.0, delta * 14.0))
+		light.set_meta("k", k)
+		light.set_meta("target", target)
+		light.set_meta("hold", hold)
+		light.light_energy = base * k
 
 
 # ---------------------------------------------------------------- layout

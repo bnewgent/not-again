@@ -35,5 +35,5 @@ void fragment() {
 	float scan = 0.6 + 0.4 * step(0.5, fract(FRAGCOORD.y * 0.25));
 	ALBEDO = mix(real_color, c * 0.25, h);
 	ROUGHNESS = mix(0.9, 0.6, h);
-	EMISSION = c * (glow * h * scan + sober_glow) + vec3(flash * 4.0);
+	EMISSION = c * (glow * h * scan + sober_glow) + vec3(flash * 2.0);
 }

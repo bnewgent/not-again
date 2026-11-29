@@ -8,7 +8,7 @@ const DUR := 0.9
 
 
 func setup(col: Color, count: int, speed: float) -> void:
-	var mat := G.emat(col, 3.0)
+	var mat := G.emat(col, 2.2)
 	var bm := BoxMesh.new()
 	bm.size = Vector3.ONE * 0.09
 	for i in count:

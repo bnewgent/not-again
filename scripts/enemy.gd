@@ -424,7 +424,7 @@ func _ai_shadow(delta: float, dt: float, p, dist: float, flat: Vector3) -> void:
 				rear = smoothstep(0.0, 0.6, k)
 				spread = smoothstep(0.0, 0.7, k)
 				grin = smoothstep(0.2, 0.8, k)
-				eye = lerpf(3.0, 14.0, k)
+				eye = lerpf(3.0, 9.0, k)
 				presence = 1.0
 				move = -dir * 0.4   # leans back before it comes
 				if sh_t >= 0.75:
@@ -437,7 +437,7 @@ func _ai_shadow(delta: float, dt: float, p, dist: float, flat: Vector3) -> void:
 				rear = 0.5
 				reach = 1.0
 				grin = 1.0
-				eye = 14.0
+				eye = 9.0
 				presence = 1.0
 				move = sh_lunge_dir * 15.0
 				if not sh_hit_done and dist < 1.6:

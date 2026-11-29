@@ -15,7 +15,7 @@ func _ready() -> void:
 	cm.height = 0.7
 	mesh.mesh = cm
 	mesh.rotation.x = PI * 0.5
-	mesh.material_override = G.emat(Color(1.0, 0.75, 0.35), 6.0)
+	mesh.material_override = G.emat(Color(1.0, 0.75, 0.35), 4.0)
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh)
 	var l := OmniLight3D.new()
