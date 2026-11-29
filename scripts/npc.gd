@@ -1,9 +1,7 @@
 extends Node3D
 class_name NPC
-## The synthwave rat (the one unreal thing in a real basement), and the ghost of your homie
-## (who's only there when you're high).
+## The synthwave rat: the one unreal thing in a real basement. Walks up and hands you the gun.
 
-const GHOST := preload("res://shaders/ghost.gdshader")
 const BEAT := 60.0 / 92.0   # the music's tempo; the rat nods to it
 
 var kind := "rat"
@@ -31,48 +29,19 @@ var tail: Array = []
 var speakers: Array = []
 var point_t := -1.0
 
-# ghost rig
-var ghost_mat: ShaderMaterial
-var puff_mat: ShaderMaterial
-var g_torso: Node3D
-var g_head: Node3D
-var g_arm_l: Node3D
-var g_elbow_l: Node3D
-var puff: CPUParticles3D
-var huff_t := 0.0
-var puffed := false
-var quip_cd := 4.0
-var last_quip := -1
-
-const GHOST_QUIPS := [
-	"pass the can.",
-	"dude. the walls are breathing.",
-	"i'm not dead, i'm just low poly now.",
-	"the movie's about us charlie.",
-	"remember when this was just a basement.",
-	"charlie. charlie. you're doing it again.",
-	"that rat's been here longer than me.",
-	"don't look at the light, it's just a bulb. it's just a bulb.",
-]
 
 
 func _ready() -> void:
 	t = randf() * 10.0
 	model = Node3D.new()
 	add_child(model)
-	if kind == "rat":
-		_build_rat()
-	else:
-		_build_ghost()
+	_build_rat()
 	G.main.npcs.append(self)
 
 
 func _process(delta: float) -> void:
 	t += delta
-	if kind == "rat":
-		_rat(delta)
-	else:
-		_ghost(delta)
+	_rat(delta)
 
 
 func _face(target: Vector3, delta: float, rate := 5.0) -> void:
@@ -162,56 +131,6 @@ func _rat(delta: float) -> void:
 		var base := 1.0 if i == 0 else (0.18 if i < 5 else -0.2)
 		seg.rotation.x = base + sin(t * 2.2 - i * 0.5) * 0.04
 		seg.rotation.y = sin(t * 2.6 - i * 0.45) * (0.14 + walk_k * 0.12)
-
-
-# ---------------------------------------------------------------- the ghost
-
-func _ghost(delta: float) -> void:
-	var p = G.player
-	if p != null:
-		_face(p.global_position, delta, 1.5)
-	var presence := smoothstep(0.2, 0.55, G.fumes + G.trip * 0.8)
-	if randf() < 0.03:
-		presence *= 0.3
-	ghost_mat.set_shader_parameter("presence", presence)
-	puff_mat.set_shader_parameter("presence", presence)
-	ghost_mat.set_shader_parameter("fade_y0", global_position.y + 0.02)
-	ghost_mat.set_shader_parameter("fade_y1", global_position.y + 0.42)
-	model.visible = presence > 0.01
-
-	# slow breathing, head bobbing to the music (he still loves this song)
-	var beat_ph := fmod(t, BEAT * 2.0) / (BEAT * 2.0)
-	g_torso.scale = Vector3(1.0, 1.0 + sin(t * 1.4) * 0.025, 1.0 + sin(t * 1.4) * 0.04)
-	model.position.y = sin(t * 1.3) * 0.03
-
-	# huff cycle: raise the rag, hold it there, lower it and exhale a coloured cloud
-	huff_t += delta
-	if huff_t > 8.0:
-		huff_t = 0.0
-		puffed = false
-	var lift := smoothstep(0.0, 0.9, huff_t) * (1.0 - smoothstep(2.4, 3.1, huff_t))
-	g_arm_l.rotation.x = lerpf(0.55, 1.05, lift)
-	g_arm_l.rotation.z = lerpf(0.15, 0.55, lift)
-	g_elbow_l.rotation.x = lerpf(1.0, 2.35, lift)
-	var head_x := lerpf(0.1 + sin(beat_ph * TAU) * 0.08, 0.35, lift)
-	g_head.rotation.x = head_x
-	g_head.rotation.z = sin(t * 0.5) * 0.12 * (1.0 - lift)
-	if huff_t > 1.2 and huff_t < 1.25 and presence > 0.3 and not puffed:
-		G.play("huff", global_position, -14.0, 0.7)
-	if huff_t > 2.9 and not puffed:
-		puffed = true
-		puff.restart()
-		puff.emitting = true
-
-	# says something, now and then, when you're close and he's really there
-	quip_cd -= delta
-	if presence > 0.6 and quip_cd <= 0.0 and p != null and p.global_position.distance_to(global_position) < 8.0:
-		quip_cd = randf_range(25.0, 40.0)
-		var i := randi() % GHOST_QUIPS.size()
-		if i == last_quip:
-			i = (i + 1) % GHOST_QUIPS.size()
-		last_quip = i
-		G.main.hud.flash_msg("ghost of your homie: \"%s\"" % GHOST_QUIPS[i])
 
 
 # ---------------------------------------------------------------- model helpers
@@ -405,138 +324,3 @@ func _build_rat() -> void:
 	l2.omni_range = 2.5
 	l2.position = Vector3(-0.5, 1.9, -0.3)
 	model.add_child(l2)
-
-
-# ---------------------------------------------------------------- ghost model
-
-## Your homie. Hood up, slumped on a paint bucket, rag in one hand, can in the other.
-## Translucent, scanlined, his legs trail off into smoke. Faces -Z.
-func _build_ghost() -> void:
-	var X := Vector3(PI * 0.5, 0, 0)
-	ghost_mat = ShaderMaterial.new()
-	ghost_mat.shader = GHOST
-	ghost_mat.set_shader_parameter("rim_color", Color(0.3, 0.9, 1.0))
-	ghost_mat.set_shader_parameter("core_color", Color(0.05, 0.15, 0.25))
-	ghost_mat.set_shader_parameter("base_alpha", 0.35)
-	ghost_mat.set_shader_parameter("presence", 0.0)
-	ghost_mat.set_shader_parameter("scan", 0.6)
-	ghost_mat.set_shader_parameter("snap", 1.0)
-	var m := ghost_mat
-	var eye := G.emat(Color(0.6, 1.0, 1.0), 6.0)
-
-	# the paint bucket he's sitting on is real. he isn't.
-	var bk := MeshInstance3D.new()
-	bk.mesh = _cyl(0.28, 0.25, 0.5)
-	bk.material_override = G.neon_mat(Color(0.7, 0.7, 0.72), Color(1.0, 0.3, 0.8), 0.15, 0.0, 0.5, 0.3)
-	bk.position.y = 0.25
-	add_child(bk)
-	var lid := MeshInstance3D.new()
-	lid.mesh = _cyl(0.29, 0.29, 0.02)
-	lid.material_override = G.neon_mat(Color(0.6, 0.6, 0.62), Color(1.0, 0.3, 0.8), 0.15, 0.0, 0.5, 0.3)
-	lid.position.y = 0.505
-	add_child(lid)
-	var drip := MeshInstance3D.new()
-	drip.mesh = _boxm(Vector3(0.08, 0.2, 0.01))
-	drip.material_override = G.neon_mat(Color(0.75, 0.15, 0.4), Color(1.0, 0.3, 0.8), 0.15, 0.0, 0.5, 0.2)
-	drip.position = Vector3(0.1, 0.4, -0.265)
-	add_child(drip)
-
-	# legs: thighs forward off the bucket, shins down, fading out before the floor
-	for sx in [-1.0, 1.0]:
-		var hip := _node(model, Vector3(sx * 0.12, 0.6, -0.02), Vector3(PI * 0.5 + 0.15, sx * 0.12, 0))
-		_p(_cap(0.1, 0.46), m, Vector3(0, -0.2, 0), Vector3.ZERO, Vector3.ONE, hip)
-		var knee := _node(hip, Vector3(0, -0.4, 0), Vector3(-PI * 0.5 - 0.3, 0, 0))
-		_p(_cap(0.085, 0.46), m, Vector3(0, -0.2, 0), Vector3.ZERO, Vector3.ONE, knee)
-		_p(_boxm(Vector3(0.12, 0.09, 0.26)), m, Vector3(0, -0.44, -0.06), Vector3.ZERO, Vector3.ONE, knee)
-
-	# hoodie, slumped forward
-	g_torso = _node(model, Vector3(0, 0.56, 0.04), Vector3(-0.28, 0, 0))
-	_p(_cap(0.22, 0.66), m, Vector3(0, 0.3, 0), Vector3.ZERO, Vector3(1.15, 1.0, 0.85), g_torso)
-	_p(_boxm(Vector3(0.26, 0.11, 0.04)), m, Vector3(0, 0.16, -0.18), Vector3.ZERO, Vector3.ONE, g_torso)   # kangaroo pocket
-	for sx in [-1.0, 1.0]:
-		_p(_cyl(0.008, 0.008, 0.15, 4), m, Vector3(sx * 0.05, 0.44, -0.2), Vector3.ZERO, Vector3.ONE, g_torso)   # drawstrings
-	_p(_torus(0.12, 0.2), m, Vector3(0, 0.6, 0.04), Vector3(0.3, 0, 0), Vector3.ONE, g_torso)   # bunched hood at the neck
-
-	# head in the hood
-	g_head = _node(g_torso, Vector3(0, 0.74, -0.03))
-	_p(_sph(0.15), m, Vector3.ZERO, Vector3.ZERO, Vector3(0.9, 1.05, 0.95), g_head)
-	_p(_sph(0.2), m, Vector3(0, 0.035, 0.05), Vector3.ZERO, Vector3(1.05, 1.08, 1.05), g_head)   # hood
-	_p(_torus(0.13, 0.17), m, Vector3(0, 0.02, -0.12), X, Vector3(1.0, 1.0, 1.15), g_head)      # hood opening
-	for sx in [-1.0, 1.0]:
-		_p(_sph(0.022), eye, Vector3(sx * 0.05, 0.02, -0.135), Vector3.ZERO, Vector3(1.0, 0.6, 1.0), g_head)
-	_p(_boxm(Vector3(0.05, 0.008, 0.01)), eye, Vector3(0.005, -0.065, -0.135), Vector3(0, 0, 0.12), Vector3.ONE, g_head)   # lopsided grin
-
-	# right arm: forearm on his knee, can in hand
-	var sh_r := _node(g_torso, Vector3(0.25, 0.52, 0.0), Vector3(0.6, 0, 0.12))
-	_p(_cap(0.075, 0.34), m, Vector3(0, -0.15, 0), Vector3.ZERO, Vector3.ONE, sh_r)
-	var el_r := _node(sh_r, Vector3(0, -0.3, 0), Vector3(0.9, 0, 0))
-	_p(_cap(0.065, 0.3), m, Vector3(0, -0.13, 0), Vector3.ZERO, Vector3.ONE, el_r)
-	_p(_sph(0.06), m, Vector3(0, -0.29, 0), Vector3.ZERO, Vector3.ONE, el_r)
-	_p(_cyl(0.045, 0.045, 0.17), _smat(Color(0.75, 0.75, 0.78), 0.8, 0.3), Vector3(0, -0.3, -0.04), Vector3(-0.9, 0, 0), Vector3.ONE, el_r)
-
-	# left arm: the rag. comes up to his face every few seconds.
-	g_arm_l = _node(g_torso, Vector3(-0.25, 0.52, 0.0))
-	_p(_cap(0.075, 0.34), m, Vector3(0, -0.15, 0), Vector3.ZERO, Vector3.ONE, g_arm_l)
-	g_elbow_l = _node(g_arm_l, Vector3(0, -0.3, 0))
-	_p(_cap(0.065, 0.3), m, Vector3(0, -0.13, 0), Vector3.ZERO, Vector3.ONE, g_elbow_l)
-	_p(_sph(0.06), m, Vector3(0, -0.29, 0), Vector3.ZERO, Vector3.ONE, g_elbow_l)
-	_p(_boxm(Vector3(0.13, 0.16, 0.04)), _smat(Color(0.55, 0.53, 0.5), 0.0, 1.0), Vector3(0, -0.33, -0.05), Vector3(0.2, 0, 0.3), Vector3.ONE, g_elbow_l)
-
-	# he's always coming apart a little: wisps drifting up off him
-	var wisps := CPUParticles3D.new()
-	wisps.amount = 22
-	wisps.lifetime = 2.6
-	wisps.local_coords = false
-	var wm := _sph(0.07)
-	wm.radial_segments = 8
-	wm.rings = 4
-	wisps.mesh = wm
-	wisps.material_override = ghost_mat
-	wisps.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	wisps.emission_box_extents = Vector3(0.25, 0.4, 0.3)
-	wisps.position = Vector3(0, 0.75, -0.1)
-	wisps.direction = Vector3.UP
-	wisps.spread = 25.0
-	wisps.gravity = Vector3(0, 0.35, 0)
-	wisps.initial_velocity_min = 0.05
-	wisps.initial_velocity_max = 0.2
-	var sc := Curve.new()
-	sc.add_point(Vector2(0.0, 0.3))
-	sc.add_point(Vector2(0.3, 1.0))
-	sc.add_point(Vector2(1.0, 0.0))
-	wisps.scale_amount_curve = sc
-	model.add_child(wisps)
-
-	# the exhale: a pink cloud out of the hood after each huff
-	puff_mat = ghost_mat.duplicate()
-	puff_mat.set_shader_parameter("rim_color", Color(1.0, 0.3, 0.8))
-	puff_mat.set_shader_parameter("core_color", Color(0.3, 0.05, 0.2))
-	puff_mat.set_shader_parameter("fade_y0", -1000.0)
-	puff_mat.set_shader_parameter("fade_y1", -999.0)
-	puff_mat.set_shader_parameter("scan", 0.0)
-	puff = CPUParticles3D.new()
-	puff.one_shot = true
-	puff.emitting = false
-	puff.amount = 16
-	puff.lifetime = 2.2
-	puff.explosiveness = 0.85
-	puff.local_coords = false
-	var pm := _sph(0.09)
-	pm.radial_segments = 8
-	pm.rings = 4
-	puff.mesh = pm
-	puff.material_override = puff_mat
-	puff.direction = Vector3(0, 0.4, -1.0)
-	puff.spread = 30.0
-	puff.gravity = Vector3(0, 0.25, 0)
-	puff.initial_velocity_min = 0.3
-	puff.initial_velocity_max = 0.7
-	puff.damping_min = 0.4
-	puff.damping_max = 0.8
-	var pc := Curve.new()
-	pc.add_point(Vector2(0.0, 0.4))
-	pc.add_point(Vector2(0.4, 1.4))
-	pc.add_point(Vector2(1.0, 0.0))
-	puff.scale_amount_curve = pc
-	g_head.add_child(puff)
-	puff.position = Vector3(0, -0.05, -0.15)

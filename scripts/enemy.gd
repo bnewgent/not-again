@@ -1,11 +1,10 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats, shadow people, spore shrooms, space jellies.
+## Glitch rats, spore shrooms, space jellies.
 
-enum Kind { RAT, SHADOW, SHROOM, JELLY }
+enum Kind { RAT, SHROOM, JELLY }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
-const GHOST := preload("res://shaders/ghost.gdshader")
 
 var kind: int = Kind.RAT
 var hp := 30.0
@@ -26,26 +25,6 @@ var seed_v := 0.0
 var squeak_t := 0.0
 var dying := false
 
-# shadow person
-var sh_mat: ShaderMaterial
-var sh_eye_mat: StandardMaterial3D
-var sh_teeth_mat: StandardMaterial3D
-var sh_spine: Node3D
-var sh_head: Node3D
-var sh_mouth: Node3D
-var sh_arms: Array = []
-var sh_state := "stalk"     # stalk -> windup -> lunge -> recover; stagger when hit
-var sh_t := 0.0
-var sh_watched := false
-var sh_los_t := 0.0
-var sh_los := false
-var sh_blink_cd := 6.0
-var sh_whisper_cd := 3.0
-var sh_jerk_t := 0.0
-var sh_jerk := Vector3.ZERO
-var sh_lunge_dir := Vector3.ZERO
-var sh_hit_done := false
-
 
 func _ready() -> void:
 	seed_v = randf() * 100.0
@@ -60,11 +39,6 @@ func _ready() -> void:
 			_build_rat()
 			hp = 30.0 * mult
 			speed = (6.0 + 0.25 * G.floor_num) * 0.95
-		Kind.SHADOW:
-			_build_shadow()
-			hp = 150.0 * mult
-			speed = 2.6 + 0.12 * G.floor_num
-			collision_mask = 0
 		Kind.SHROOM:
 			_build_shroom()
 			hp = 60.0 * mult
@@ -156,117 +130,6 @@ func _build_rat() -> void:
 	_shape(sh, Vector3(0, 0.3, -0.1))
 
 
-## Shadow person: gaunt, stooped, too tall, arms past its knees, lower half trailing off as smoke.
-## Sober it's a dark smudge with two pinprick eyes; high, it gets a glowing rim.
-func _build_shadow() -> void:
-	col = Color(0.5, 0.22, 0.95)
-	sh_mat = ShaderMaterial.new()
-	sh_mat.shader = GHOST
-	sh_mat.set_shader_parameter("rim_color", col)
-	sh_mat.set_shader_parameter("core_color", Color(0.01, 0.0, 0.02))
-	sh_mat.set_shader_parameter("base_alpha", 0.75)
-	sh_mat.set_shader_parameter("scan", 0.25)
-	sh_mat.set_shader_parameter("snap", 0.0)
-	var m := sh_mat
-	sh_eye_mat = G.emat(Color(1.0, 0.95, 0.9), 3.0)
-	sh_teeth_mat = G.emat(Color(1.0, 0.85, 0.8), 2.0)
-
-	sh_spine = _sn(model, Vector3(0, 0.95, 0))
-	_sp(sh_spine, _cap(0.21, 1.05), m, Vector3(0, 0.45, 0), Vector3.ZERO, Vector3(1.0, 1.0, 0.6))
-	_sp(sh_spine, _cyl(0.2, 0.04, 1.0), m, Vector3(0, -0.45, 0.02))                                   # trails off into smoke
-	_sp(sh_spine, _cap(0.085, 0.78), m, Vector3(0, 0.93, 0.04), Vector3(0, 0, PI * 0.5))                # high bony shoulders
-	for i in 4:
-		_sp(sh_spine, _cap(0.03, 0.42 - i * 0.04), m, Vector3(0, 0.75 - i * 0.12, -0.11), Vector3(0, 0, PI * 0.5))   # ribs
-	var neck := _sn(sh_spine, Vector3(0, 0.98, -0.03), Vector3(-0.55, 0, 0))
-	_sp(neck, _cap(0.05, 0.34), m, Vector3(0, 0.13, 0))
-	sh_head = _sn(neck, Vector3(0, 0.3, 0), Vector3(0.35, 0, 0))
-	_sp(sh_head, _sph(0.14, 0.28), m, Vector3(0, 0.14, 0), Vector3.ZERO, Vector3(0.82, 1.65, 1.0))
-	for sx in [-1.0, 1.0]:
-		_sp(sh_head, _sph(0.018, 0.036), sh_eye_mat, Vector3(sx * 0.045, 0.14, -0.128), Vector3.ZERO, Vector3(1.0, 0.7, 1.0), false)
-	# the grin: a slit and a row of teeth that only open when it's about to get you
-	sh_mouth = _sn(sh_head, Vector3(0, 0.0, -0.118))
-	_sp(sh_mouth, _box(Vector3(0.15, 0.05, 0.02)), _black(), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	for i in 11:
-		var x := (i - 5) * 0.013
-		var y := 0.012 - absf(x) * 0.25
-		_sp(sh_mouth, _box(Vector3(0.008, 0.03, 0.012)), sh_teeth_mat, Vector3(x, y, -0.008), Vector3(0, 0, x * 2.0), Vector3.ONE, false)
-		_sp(sh_mouth, _box(Vector3(0.008, 0.025, 0.012)), sh_teeth_mat, Vector3(x, y - 0.028, -0.008), Vector3(0, 0, -x * 2.0), Vector3.ONE, false)
-	sh_mouth.scale = Vector3(0.6, 0.05, 1.0)
-
-	for sx in [-1.0, 1.0]:
-		var shn := _sn(sh_spine, Vector3(sx * 0.37, 0.92, 0.03))
-		_sp(shn, _cap(0.045, 0.62), m, Vector3(0, -0.28, 0))
-		var el := _sn(shn, Vector3(0, -0.57, 0))
-		_sp(el, _cap(0.038, 0.62), m, Vector3(0, -0.28, 0))
-		var hand := _sn(el, Vector3(0, -0.58, 0))
-		_sp(hand, _sph(0.05, 0.08), m, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.0, 0.6))
-		var fingers: Array = []
-		for f in 4:
-			var fn := _sn(hand, Vector3((f - 1.5) * 0.025, -0.02, 0), Vector3(0, 0, (f - 1.5) * 0.12 * sx))
-			_sp(fn, _cyl(0.004, 0.013, 0.3, 5), m, Vector3(0, -0.15, 0))
-			fingers.append(fn)
-		sh_arms.append({"sh": shn, "el": el, "fingers": fingers, "sx": sx})
-
-	# smoke dragging behind it
-	var smoke := CPUParticles3D.new()
-	smoke.amount = 26
-	smoke.lifetime = 1.6
-	smoke.local_coords = false
-	var sm := _sph(0.12, 0.24)
-	sm.radial_segments = 8
-	sm.rings = 4
-	smoke.mesh = sm
-	smoke.material_override = sh_mat
-	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	smoke.emission_box_extents = Vector3(0.18, 0.45, 0.12)
-	smoke.position = Vector3(0, 0.55, 0)
-	smoke.direction = Vector3.UP
-	smoke.spread = 40.0
-	smoke.gravity = Vector3(0, 0.4, 0)
-	smoke.initial_velocity_min = 0.05
-	smoke.initial_velocity_max = 0.3
-	var sc := Curve.new()
-	sc.add_point(Vector2(0.0, 1.0))
-	sc.add_point(Vector2(1.0, 0.0))
-	smoke.scale_amount_curve = sc
-	model.add_child(smoke)
-
-	var shp := CapsuleShape3D.new()
-	shp.radius = 0.4
-	shp.height = 2.3
-	_shape(shp, Vector3(0, 1.2, 0))
-
-
-func _sn(parent: Node3D, pos: Vector3, rot := Vector3.ZERO) -> Node3D:
-	var n := Node3D.new()
-	n.position = pos
-	n.rotation = rot
-	parent.add_child(n)
-	return n
-
-
-func _sp(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, scl := Vector3.ONE, flashy := true) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	mi.scale = scl
-	parent.add_child(mi)
-	if flashy:
-		geo.append(mi)
-	return mi
-
-
-func _cap(r: float, h: float) -> CapsuleMesh:
-	var c := CapsuleMesh.new()
-	c.radius = r
-	c.height = h
-	c.radial_segments = 10
-	c.rings = 4
-	return c
-
-
 func _build_shroom() -> void:
 	var hues := [0.85, 0.05, 0.75, 0.95]
 	col = Color.from_hsv(hues[randi() % hues.size()], 0.85, 1.0)
@@ -335,8 +198,6 @@ func _physics_process(delta: float) -> void:
 	match kind:
 		Kind.RAT:
 			_ai_rat(delta, dt, ts, p, dist, to_p)
-		Kind.SHADOW:
-			_ai_shadow(delta, dt, p, dist, flat)
 		Kind.SHROOM:
 			_ai_shroom(dt, p, dist, flat)
 		Kind.JELLY:
@@ -376,140 +237,6 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 	if squeak_t <= 0.0:
 		squeak_t = randf_range(2.0, 5.0)
 		G.play("squeak", global_position, -6.0, randf_range(0.7, 1.4))
-
-
-func _ai_shadow(delta: float, dt: float, p, dist: float, flat: Vector3) -> void:
-	sh_t += dt
-	var h := clampf(G.fumes + G.trip * 0.8, 0.0, 1.0)
-	var presence := 0.5 + 0.5 * smoothstep(0.0, 0.6, h)
-	var dir := flat.normalized() if dist > 0.01 else Vector3.ZERO
-
-	# is Charlie looking right at it? (it's a corner-of-your-eye thing)
-	sh_los_t -= delta
-	if sh_los_t <= 0.0:
-		sh_los_t = 0.15
-		sh_los = _los(p)
-	var cam_fwd: Vector3 = -p.cam.global_transform.basis.z
-	var to_me: Vector3 = (global_position + Vector3(0, 1.4, 0) - p.cam.global_position).normalized()
-	sh_watched = active and sh_los and cam_fwd.dot(to_me) > 0.9
-
-	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
-	var move := Vector3.ZERO
-	var rear := 0.0          # 0 hunched .. 1 reared up
-	var reach := 0.0         # arms out toward you
-	var spread := 0.0        # arms flung wide
-	var grin := 0.0
-	var eye := 3.0
-
-	if not active:
-		sh_state = "stalk"
-		presence *= 0.8
-	else:
-		match sh_state:
-			"stalk":
-				move = dir * speed * (0.12 if sh_watched else 1.9)
-				sh_whisper_cd -= dt
-				if sh_whisper_cd <= 0.0:
-					sh_whisper_cd = randf_range(4.0, 8.0)
-					G.play("whisper", global_position + Vector3(0, 1.6, 0), -6.0, randf_range(0.8, 1.1))
-				sh_blink_cd -= dt
-				if sh_blink_cd <= 0.0 and not sh_watched and dist > 9.0:
-					_shadow_blink(p)
-				if dist < 3.0 and attack_cd <= 0.0:
-					sh_state = "windup"
-					sh_t = 0.0
-					G.play("shriek", global_position + Vector3(0, 1.8, 0), 0.0, randf_range(0.9, 1.05))
-			"windup":
-				var k := clampf(sh_t / 0.75, 0.0, 1.0)
-				rear = smoothstep(0.0, 0.6, k)
-				spread = smoothstep(0.0, 0.7, k)
-				grin = smoothstep(0.2, 0.8, k)
-				eye = lerpf(3.0, 14.0, k)
-				presence = 1.0
-				move = -dir * 0.4   # leans back before it comes
-				if sh_t >= 0.75:
-					sh_state = "lunge"
-					sh_t = 0.0
-					sh_hit_done = false
-					sh_lunge_dir = dir
-					G.play("swing", global_position, 2.0, 0.55)
-			"lunge":
-				rear = 0.5
-				reach = 1.0
-				grin = 1.0
-				eye = 14.0
-				presence = 1.0
-				move = sh_lunge_dir * 15.0
-				if not sh_hit_done and dist < 1.6:
-					sh_hit_done = true
-					p.take_damage(26.0)
-					G.main.shake(0.6)
-				if sh_t >= 0.22:
-					sh_state = "recover"
-					sh_t = 0.0
-			"recover":
-				# drifts back with its guard down: this is when to unload on it
-				move = -dir * 1.6
-				presence *= 0.75
-				grin = 1.0 - smoothstep(0.0, 0.5, sh_t)
-				if sh_t >= 1.1:
-					sh_state = "stalk"
-					attack_cd = randf_range(1.0, 2.0)
-			"stagger":
-				if fmod(sh_t, 0.1) < 0.05:
-					presence *= 0.6
-				if sh_t >= 0.5:
-					sh_state = "stalk"
-
-	global_position += (move + knock) * dt
-	global_position.y = lerpf(global_position.y, p.global_position.y, minf(1.0, delta * 2.0))
-	if sh_state != "lunge":
-		_face(dir)
-
-	# while you stare at it: it locks up and glitches. otherwise: sudden head tilts.
-	sh_jerk_t -= delta
-	if sh_jerk_t <= 0.0:
-		sh_jerk_t = randf_range(0.04, 0.12) if sh_watched else randf_range(0.6, 2.0)
-		sh_jerk = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * (0.06 if sh_watched else 0.0)
-		if not sh_watched and randf() < 0.5:
-			sh_head.rotation.z = randf_range(-0.5, 0.5)
-	model.position = Vector3(0, sin(t * 1.5) * 0.06, 0) + sh_jerk
-	sh_mat.set_shader_parameter("snap", 1.0 if sh_watched else 0.0)
-	sh_mat.set_shader_parameter("presence", presence)
-	sh_mat.set_shader_parameter("fade_y0", global_position.y + 0.05)
-	sh_mat.set_shader_parameter("fade_y1", global_position.y + 1.0)
-	sh_eye_mat.emission_energy_multiplier = eye * (0.6 + 0.4 * presence)
-	sh_teeth_mat.emission_energy_multiplier = 1.0 + grin * 3.0
-
-	var l := minf(1.0, delta * 12.0)
-	sh_spine.rotation.x = lerpf(sh_spine.rotation.x, -0.12 + rear * 0.3 - reach * 0.35, l)
-	sh_spine.scale.y = lerpf(sh_spine.scale.y, 1.0 + rear * 0.12, l)
-	sh_mouth.scale = sh_mouth.scale.lerp(Vector3(0.6 + grin * 0.6, 0.05 + grin * 1.1, 1.0), l)
-	sh_head.rotation.x = lerpf(sh_head.rotation.x, 0.35 - rear * 0.5, l)
-	sh_head.rotation.z = lerpf(sh_head.rotation.z, 0.0, delta * 1.5)
-	for a in sh_arms:
-		var sx: float = a["sx"]
-		var sway := sin(t * 1.1 + sx) * 0.08
-		var shn: Node3D = a["sh"]
-		var el: Node3D = a["el"]
-		shn.rotation.x = lerpf(shn.rotation.x, -reach * 1.5 - spread * 0.5 + sway, l)
-		shn.rotation.z = lerpf(shn.rotation.z, sx * (0.06 + spread * 1.9), l)
-		el.rotation.x = lerpf(el.rotation.x, -0.15 - spread * 0.4 + reach * 0.15, l)
-		var fs: Array = a["fingers"]
-		for i in fs.size():
-			var fn: Node3D = fs[i]
-			fn.rotation.x = -0.2 - spread * 0.5 + sin(t * 7.0 + i * 1.3 + sx) * 0.12
-
-
-## Out of sight and far away: suddenly it's a lot closer, somewhere you aren't looking.
-func _shadow_blink(p) -> void:
-	sh_blink_cd = randf_range(7.0, 11.0)
-	var cam_fwd: Vector3 = -p.cam.global_transform.basis.z
-	cam_fwd.y = 0.0
-	cam_fwd = cam_fwd.normalized()
-	var off := cam_fwd.rotated(Vector3.UP, randf_range(PI * 0.6, PI * 1.4)) * randf_range(5.0, 6.5)
-	global_position = Vector3(p.global_position.x + off.x, p.global_position.y, p.global_position.z + off.z)
-	G.play("whisper", global_position + Vector3(0, 1.6, 0), 0.0, 0.7)
 
 
 func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
@@ -584,13 +311,6 @@ func _wake() -> void:
 func take_damage(d: float, dir: Vector3) -> void:
 	if dying:
 		return
-	if kind == Kind.SHADOW:
-		if sh_state == "recover":
-			d *= 1.5
-		elif sh_state == "windup" or sh_state == "stalk":
-			sh_state = "stagger"   # a hit breaks its wind-up
-			sh_t = 0.0
-			attack_cd = maxf(attack_cd, 0.6)
 	hp -= d
 	flash = 1.0
 	active = true
@@ -608,10 +328,8 @@ func die() -> void:
 	G.kills += 1
 	G.main.enemies.erase(self)
 	G.play("death", global_position, 0.0, randf_range(0.8, 1.2))
-	var center := global_position + Vector3(0, 0.6 if kind != Kind.SHADOW else 1.2, 0)
+	var center := global_position + Vector3(0, 0.6, 0)
 	G.main.spawn_burst(center, _fx_col(), 26, 7.0)
-	if kind == Kind.SHADOW:
-		_shadow_death()
 	var floor_pos := Vector3(global_position.x, 0.0, global_position.z)
 	var r := randf()
 	if r < 0.22:
@@ -621,28 +339,8 @@ func die() -> void:
 	queue_free()
 
 
-## It tears apart; for a second the eyes are still there, looking at you.
-func _shadow_death() -> void:
-	G.main.spawn_burst(global_position + Vector3(0, 1.0, 0), Color(0.03, 0.0, 0.06), 30, 3.0)
-	G.play("whisper", global_position + Vector3(0, 1.6, 0), 2.0, 0.55)
-	var eyes := Node3D.new()
-	G.main.world.add_child(eyes)
-	var em := G.emat(Color(1.0, 0.95, 0.9), 8.0)
-	for e in sh_head.get_children():
-		if e is MeshInstance3D and (e as MeshInstance3D).material_override == sh_eye_mat:
-			var mi := MeshInstance3D.new()
-			mi.mesh = (e as MeshInstance3D).mesh
-			mi.material_override = em
-			eyes.add_child(mi)
-			mi.global_transform = (e as MeshInstance3D).global_transform
-	var tw := eyes.create_tween()
-	tw.tween_interval(1.1)
-	tw.tween_property(eyes, "scale", Vector3(1.0, 0.0, 1.0), 0.08)
-	tw.tween_callback(eyes.queue_free)
-
-
 func _fx_col() -> Color:
 	var h := clampf((G.fumes + G.trip) * 1.4, 0.0, 1.0)
-	if kind == Kind.JELLY or kind == Kind.SHADOW:
+	if kind == Kind.JELLY:
 		h = 1.0
 	return Color(0.4, 0.03, 0.03).lerp(col, h)

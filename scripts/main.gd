@@ -412,7 +412,6 @@ func _parse_args() -> void:
 
 
 var shot_combat := false
-var shot_shadow := false
 var shot_handoff := false
 var shot_reload := false
 var shot_end := 150
@@ -462,19 +461,10 @@ func _start_shot() -> void:
 				n.state = "idle"
 				n.held.visible = false
 	shot_combat = "--combat" in args
-	shot_shadow = "--shadow" in args
-	if shot_shadow:
-		for e in enemies.duplicate():
-			e.queue_free()
-		enemies.clear()
-		var fwd := Basis(Vector3.UP, player.yaw) * Vector3(0, 0, -1)
-		spawn_enemy(Enemy.Kind.SHADOW, player.global_position + fwd * 7.0)
-		peace = false
 	if shot_combat:
 		var cp := level.cell_pos(level.start_cell)
 		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
 		spawn_enemy(Enemy.Kind.SHROOM, cp + Vector3(1.5, 0, -1.5))
-		spawn_enemy(Enemy.Kind.SHADOW, cp + Vector3(0, 0, -2.0))
 		spawn_enemy(Enemy.Kind.JELLY, cp + Vector3(0, 0, -4.0))
 
 
@@ -506,17 +496,6 @@ func _shot_tick() -> void:
 			print("[Info] LMB while open: ", before, " -> chamber=%d pocket=%d" % [player.chamber, player.pocket])
 		elif shot_frames == 160:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
-	if shot_shadow and not enemies.is_empty():
-		player.hp = 100.0
-		player.hurt_flash = 0.0
-		var e = enemies[0]
-		if "--away" in OS.get_cmdline_user_args():
-			# back turned until frame 70, then turn round to face it
-			var to: Vector3 = e.global_position - player.global_position
-			player.yaw = atan2(-to.x, -to.z) + (PI if shot_frames < 70 else 0.0)
-			player.pitch = 0.12
-		if shot_frames % 15 == 0:
-			print("[Info] f=%d state=%s dist=%.2f watched=%s" % [shot_frames, e.sh_state, Vector2(e.global_position.x - player.global_position.x, e.global_position.z - player.global_position.z).length(), e.sh_watched])
 	if shot_combat and shot_frames % 12 == 0:
 		player.hp = 100.0
 		var best = null

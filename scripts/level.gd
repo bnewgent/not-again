@@ -748,22 +748,16 @@ func _pick_kind() -> int:
 	var r := rng.randf()
 	match theme:
 		"basement":
+			if r < 0.67:
+				return Enemy.Kind.RAT
+			return Enemy.Kind.SHROOM
+		"theater":
 			if r < 0.6:
 				return Enemy.Kind.RAT
-			elif r < 0.9:
-				return Enemy.Kind.SHROOM
-			return Enemy.Kind.SHADOW
-		"theater":
-			if r < 0.35:
-				return Enemy.Kind.RAT
-			elif r < 0.55:
-				return Enemy.Kind.SHROOM
-			return Enemy.Kind.SHADOW
+			return Enemy.Kind.SHROOM
 		_:
-			if r < 0.4:
+			if r < 0.55:
 				return Enemy.Kind.JELLY
-			elif r < 0.75:
-				return Enemy.Kind.SHADOW
 			return Enemy.Kind.RAT
 
 
