@@ -62,6 +62,7 @@ func _ready() -> void:
 func _bind(action: String, keys: Array, buttons: Array = []) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
+	G.binds[action] = {"keys": keys, "buttons": buttons}
 	for k in keys:
 		var e := InputEventKey.new()
 		e.physical_keycode = k
@@ -496,6 +497,8 @@ func _shot_tick() -> void:
 			print("[Info] LMB while open: ", before, " -> chamber=%d pocket=%d" % [player.chamber, player.pocket])
 		elif shot_frames == 160:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
+	if "--shiftsim" in OS.get_cmdline_user_args():
+		_shift_sim()
 	if shot_combat and shot_frames % 12 == 0:
 		player.hp = 100.0
 		var best = null
@@ -521,3 +524,52 @@ func _shot_tick() -> void:
 		img.save_png(shot_path)
 		print("[Pass] saved screenshot to ", shot_path)
 		get_tree().quit()
+
+
+## Test: hold Shift (sprint) and make sure everything else still registers.
+func _shift_sim() -> void:
+	var f := shot_frames
+	if f == 5:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # like a real session: mouse already grabbed
+	if f == 20:
+		_sim_key(KEY_SHIFT, true)
+	elif f == 30:
+		_sim_key(KEY_W, true)
+	elif f == 60:
+		print("[Info] shift+W: speed=%.2f (sprint is %.2f)" % [Vector2(player.velocity.x, player.velocity.z).length(), player.SPRINT])
+		_sim_mouse(MOUSE_BUTTON_LEFT, true)
+	elif f == 62:
+		_sim_mouse(MOUSE_BUTTON_LEFT, false)
+	elif f == 70:
+		print("[Info] shift+click: chamber=%d (was 6)" % player.chamber)
+		_sim_key(KEY_R, true)
+	elif f == 72:
+		_sim_key(KEY_R, false)
+	elif f == 80:
+		print("[Info] shift+R: cylinder open=%s" % player.cyl_open)
+		_sim_key(KEY_R, true)
+	elif f == 82:
+		_sim_key(KEY_R, false)
+		_sim_key(KEY_SPACE, true)
+	elif f == 86:
+		print("[Info] shift+space: vertical speed=%.2f" % player.velocity.y)
+		_sim_key(KEY_SPACE, false)
+		_sim_key(KEY_W, false)
+		_sim_key(KEY_SHIFT, false)
+
+
+func _sim_key(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = down
+	e.shift_pressed = Input.is_physical_key_pressed(KEY_SHIFT) or (k == KEY_SHIFT and down)
+	Input.parse_input_event(e)
+
+
+func _sim_mouse(b: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	e.pressed = down
+	e.shift_pressed = Input.is_physical_key_pressed(KEY_SHIFT)
+	Input.parse_input_event(e)

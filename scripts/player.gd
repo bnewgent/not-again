@@ -127,7 +127,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		mouse_delta += rel
 
 
+## Edge-detect the held state once per physics tick (see G.held for why not the action map).
+const EDGE_ACTIONS := ["fire", "melee", "reload", "jump", "interact", "huff"]
+var held_prev := {}
+var just := {}
+
+
+func _poll_input() -> void:
+	for a in EDGE_ACTIONS:
+		var now := G.held(a)
+		just[a] = now and not held_prev.get(a, false)
+		held_prev[a] = now
+
+
+func pressed_now(a: String) -> bool:
+	return just.get(a, false)
+
+
 func _physics_process(delta: float) -> void:
+	_poll_input()
 	if G.state == "title":
 		yaw += delta * 0.12
 		return
@@ -141,11 +159,13 @@ func _physics_process(delta: float) -> void:
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.5)
 
 	# movement
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input := Vector2(float(G.held("move_right")) - float(G.held("move_left")), float(G.held("move_back")) - float(G.held("move_forward")))
+	if input.length() > 1.0:
+		input = input.normalized()
 	var wish := Basis(Vector3.UP, yaw) * Vector3(input.x, 0, input.y)
 	if G.fumes > 0.4:
 		wish = wish.rotated(Vector3.UP, sin(Time.get_ticks_msec() * 0.0013) * 0.4 * (G.fumes - 0.4))
-	var spd := SPRINT if Input.is_action_pressed("sprint") else WALK
+	var spd := SPRINT if G.held("sprint") else WALK
 	if huffing:
 		spd *= 0.55
 	var accel := 60.0 if is_on_floor() else 18.0
@@ -153,7 +173,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, wish.z * spd, accel * delta)
 	if not is_on_floor():
 		velocity.y -= GRAV * delta
-	elif Input.is_action_just_pressed("jump") and not blocked:
+	elif pressed_now("jump") and not blocked:
 		velocity.y = JUMP
 	move_and_slide()
 
@@ -172,17 +192,17 @@ func _physics_process(delta: float) -> void:
 	_update_bat(delta)
 
 	if not blocked:
-		if Input.is_action_just_pressed("fire"):
+		if pressed_now("fire"):
 			fire()
-		if Input.is_action_just_pressed("melee"):
+		if pressed_now("melee"):
 			swing()
-		if Input.is_action_just_pressed("reload"):
+		if pressed_now("reload"):
 			toggle_cylinder()
 	_update_interact(blocked)
 
 
 func _update_huff(delta: float, blocked: bool) -> void:
-	huffing = Input.is_action_pressed("huff") and not blocked and can_charge > 0.0
+	huffing = G.held("huff") and not blocked and can_charge > 0.0
 	if huffing:
 		can_charge = maxf(0.0, can_charge - 18.0 * delta)
 		G.fumes = minf(1.0, G.fumes + 0.26 * delta)
@@ -194,7 +214,7 @@ func _update_huff(delta: float, blocked: bool) -> void:
 	else:
 		huff_snd_t = 0.0
 		G.fumes = maxf(0.0, G.fumes - 0.055 * delta)
-	if Input.is_action_just_pressed("huff") and can_charge <= 0.0 and not blocked:
+	if pressed_now("huff") and can_charge <= 0.0 and not blocked:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
 	G.trip = maxf(0.0, G.trip - 0.018 * delta)
 	if G.fumes >= 0.92:
@@ -259,7 +279,7 @@ func _update_interact(blocked: bool) -> void:
 			prompt = "[E] go deeper"
 	if blocked:
 		return
-	if Input.is_action_just_pressed("interact") and at_exit:
+	if pressed_now("interact") and at_exit:
 		G.main.next_floor()
 
 

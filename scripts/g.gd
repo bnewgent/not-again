@@ -13,6 +13,23 @@ var floor_num := 1
 var runs := 0
 var kills := 0
 var sounds := {}
+var binds := {}        # action -> {"keys": [...], "buttons": [...]}, filled by main._bind
+
+
+## Is any key/button bound to this action physically held right now?
+## Reads raw key/button state, so held modifiers (Shift for sprint) can never stop
+## another action from registering the way modifier-matching in the action map can.
+func held(action: String) -> bool:
+	var b = binds.get(action)
+	if b == null:
+		return Input.is_action_pressed(action)
+	for k in b["keys"]:
+		if Input.is_physical_key_pressed(k):
+			return true
+	for m in b["buttons"]:
+		if Input.is_mouse_button_pressed(m):
+			return true
+	return false
 
 
 func _ready() -> void:
