@@ -21,19 +21,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	RenderingServer.global_shader_parameter_set("fumes", vis_fumes())
-	RenderingServer.global_shader_parameter_set("trip", vis_trip())
-
-
-## What the eyes and ears get. Gameplay uses raw fumes/trip; visuals and audio use these eased
-## curves so a hit or two is a hint, the middle builds, and full-on only arrives near the top.
-## raw 0.2 -> 0.03, 0.4 -> 0.13, 0.6 -> 0.33, 0.8 -> 0.61, 1.0 -> 1.0
-func vis_fumes() -> float:
-	return pow(clampf(fumes, 0.0, 1.0), 2.2)
-
-
-func vis_trip() -> float:
-	return pow(clampf(trip, 0.0, 1.0), 1.7)
+	RenderingServer.global_shader_parameter_set("fumes", fumes)
+	RenderingServer.global_shader_parameter_set("trip", trip)
 
 
 func enemy_time_scale() -> float:
