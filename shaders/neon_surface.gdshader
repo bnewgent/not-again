@@ -4,7 +4,6 @@ render_mode world_vertex_coords;
 
 global uniform float fumes;
 global uniform float trip;
-#include "res://shaders/palette.gdshaderinc"
 
 uniform vec3 base_color : source_color = vec3(0.2);
 uniform vec3 line_color : source_color = vec3(1.0, 0.2, 0.9);
@@ -72,14 +71,11 @@ void fragment() {
 
 	// paint blotches that bloom when you're high
 	float blot = smoothstep(0.8, 0.82, vnoise(wpos * 1.4 + 3.1) * 0.8 + vnoise(wpos * 5.0) * 0.2);
-	vec3 blot_col = pal(floor(vnoise(wpos * 0.3 + 7.0) * 4.0) * 0.25 + 0.1);
+	vec3 blot_col = hue_shift(vec3(1.0, 0.1, 0.6), floor(vnoise(wpos * 0.3 + 7.0) * 6.0) * 1.05);
 	base = mix(base, blot_col * 0.5, blot * 0.5);
 
-	// sober-ish: the material's own line colour; high: a slow walk through the palette
-	vec3 lc = mix(line_color, pal(TIME * 0.03 + dot(wpos, vec3(0.045, 0.03, 0.038)) + trip * 0.3), smoothstep(0.05, 0.4, h));
-	// emphasis, not uniform glow: some stretches of grid burn, others barely there
-	float emph = mix(1.0, 0.25 + 0.75 * smoothstep(0.35, 0.7, vnoise(wpos * 0.22 + vec3(0.0, TIME * 0.06, 0.0))), smoothstep(0.1, 0.5, h));
-	float strength = (base_line + 3.5 * h * h + 0.8 * h) * emph;
+	vec3 lc = hue_shift(line_color, h * (TIME * 0.8 + dot(wpos, vec3(0.07, 0.11, 0.05)) * 3.0) + trip * 2.0);
+	float strength = base_line + 3.5 * h * h + 0.8 * h;
 	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 + dot(wpos, vec3(0.3, 0.5, 0.2)) * (1.0 + h * 3.0));
 
 	ALBEDO = base;

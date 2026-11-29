@@ -3,7 +3,6 @@ shader_type canvas_item;
 
 global uniform float fumes;
 global uniform float trip;
-#include "res://shaders/palette.gdshaderinc"
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform float hurt = 0.0;
@@ -45,35 +44,30 @@ void fragment() {
 	float blur = blackout * 4.5 + f * 0.6;
 	vec2 dir = uv - 0.5;
 	float caamt = 0.002 + 0.028 * f * f + 0.012 * tr + hurt * 0.025;
-	// colour fringing in palette colours (amber one side, teal the other) instead of a raw R/B split
-	vec3 col = textureLod(screen_tex, uv, blur).rgb;
-	vec3 fa = textureLod(screen_tex, uv + dir * caamt, blur).rgb;
-	vec3 fb = textureLod(screen_tex, uv - dir * caamt, blur).rgb;
-	float lc = dot(col, vec3(0.333));
-	col += PAL_AMBER * max(0.0, dot(fa, vec3(0.333)) - lc) * 0.9;
-	col += PAL_TEAL * max(0.0, dot(fb, vec3(0.333)) - lc) * 0.9;
-	col -= vec3(0.5) * max(0.0, lc - dot(fa + fb, vec3(0.1667))) * 0.4;
+	vec3 col;
+	col.r = textureLod(screen_tex, uv + dir * caamt, blur).r;
+	col.g = textureLod(screen_tex, uv, blur).g;
+	col.b = textureLod(screen_tex, uv - dir * caamt, blur).b;
 
 	// double vision
 	vec2 eo = vec2(sin(TIME * 0.7), cos(TIME * 0.53)) * 0.025 * hi;
 	vec3 echo = textureLod(screen_tex, uv + eo, blur + 1.0).rgb;
-	col = mix(col, max(col, PAL_TEAL * dot(echo, vec3(0.45))), 0.45 * hi);
+	col = mix(col, max(col, hue_shift(echo, 2.0)), 0.45 * hi);
 	// mirrored kaleido bleed from shrooms
 	if (tr > 0.01) {
 		vec3 k = textureLod(screen_tex, vec2(1.0 - uv.x, uv.y), blur).rgb;
-		col = mix(col, max(col, pal(TIME * 0.05) * dot(k, vec3(0.4))), smoothstep(0.3, 1.0, tr) * 0.35);
+		col = mix(col, max(col, hue_shift(k, TIME)), smoothstep(0.3, 1.0, tr) * 0.35);
 	}
 
-	// colour grade: the higher you are, the more the whole frame is pulled into the palette
-	// (a gradient map, not a hue rotation - so it never goes rainbow)
+	// saturation + hue drift
 	float l = dot(col, vec3(0.299, 0.587, 0.114));
-	col = mix(vec3(l), col, 1.0 + 0.35 * hi);
-	col = mix(col, pal_grade(col, TIME * 0.2 + r * 2.0), smoothstep(0.05, 0.6, hi) * 0.42);
-	col += PAL_CORAL * smoothstep(0.45, 0.95, r) * 0.08 * hi;
+	col = mix(vec3(l), col, 1.0 + 1.1 * hi);
+	col = hue_shift(col, hi * (TIME * 0.5 + r * 3.0) * 0.6);
+	col += hue_shift(vec3(0.6, 0.0, 0.4), TIME + r * 6.0) * smoothstep(0.35, 0.9, r) * 0.25 * hi;
 
 	// vignette
 	float vig = smoothstep(0.95, 0.3, r * (1.0 + 0.3 * f));
-	col *= mix(1.0, vig, 0.55 + 0.3 * hi);   // mostly black at the edges when high
+	col *= mix(1.0, vig, 0.55);
 	// hurt
 	col = mix(col, vec3(0.9, 0.0, 0.08), hurt * 0.45 * smoothstep(0.15, 0.75, r));
 	// grain + scanlines

@@ -14,10 +14,6 @@ var runs := 0
 var kills := 0
 var sounds := {}
 
-## The trip palette (mirror of shaders/palette.gdshaderinc): amber, teal, bone, coral.
-const PAL := [Color(1.0, 0.52, 0.16), Color(0.06, 0.7, 0.64), Color(0.95, 0.87, 0.7), Color(1.0, 0.26, 0.3)]
-const PAL_WEIGHTS := [0.4, 0.35, 0.1, 0.15]
-
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -38,16 +34,6 @@ func vis_fumes() -> float:
 
 func vis_trip() -> float:
 	return pow(clampf(trip, 0.0, 1.0), 1.7)
-
-
-## A palette colour, weighted toward the two main ones. Pass an rng for seeded level gen.
-func pal_pick(r: RandomNumberGenerator = null) -> Color:
-	var x := r.randf() if r != null else randf()
-	for i in PAL.size():
-		x -= PAL_WEIGHTS[i]
-		if x <= 0.0:
-			return PAL[i]
-	return PAL[0]
 
 
 func enemy_time_scale() -> float:
