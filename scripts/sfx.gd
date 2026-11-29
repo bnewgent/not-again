@@ -97,7 +97,49 @@ static func build_all() -> Dictionary:
 	d["spray"] = wav(_spray(r))
 	d["ric"] = wav(add_noise(tone(0.3, 2600, 1700, 0, 12, 0.3), r, 0.3, 60, 0.7))
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
+	d["whisper"] = wav(_whisper(r))
+	d["shriek"] = wav(_shriek(r))
 	return d
+
+
+## Breathy, syllabic noise: someone just behind you saying something you can't make out.
+static func _whisper(r: RandomNumberGenerator) -> PackedFloat32Array:
+	var s := buf(1.3)
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var syl := 6.5
+	for i in s.size():
+		var t := float(i) / RATE
+		var n := r.randf_range(-1.0, 1.0)
+		# crude band-pass: difference of two low-passes, centre drifting like a formant
+		var a1 := 0.18 + 0.1 * sin(t * 9.0)
+		lp1 += (n - lp1) * a1
+		lp2 += (n - lp2) * 0.04
+		var band := lp1 - lp2
+		var env := maxf(0.0, sin(t * syl * TAU + sin(t * 2.3) * 2.0)) * sin(PI * t / 1.3)
+		s[i] = band * env * 0.9
+	return s
+
+
+## Rising, detuned, ring-modulated screech for the shadow's wind-up. Ends abruptly.
+static func _shriek(r: RandomNumberGenerator) -> PackedFloat32Array:
+	var dur := 0.75
+	var s := buf(dur)
+	var ph1 := 0.0
+	var ph2 := 0.0
+	var ph3 := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		var f := 140.0 * pow(4.0, k)
+		ph1 += f / RATE
+		ph2 += f * 1.03 / RATE
+		ph3 += (f * 2.71) / RATE
+		var saw := (fmod(ph1, 1.0) + fmod(ph2, 1.0)) - 1.0
+		var x := saw * (0.6 + 0.4 * sin(ph3 * TAU)) + r.randf_range(-1.0, 1.0) * 0.25 * k
+		var env := pow(k, 1.6) * (1.0 - smoothstep(0.93, 1.0, k))
+		s[i] = x * env * 0.5
+	return s
 
 
 static func _shot(r: RandomNumberGenerator) -> PackedFloat32Array:

@@ -277,23 +277,17 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- NPCs
 
 func _spawn_npcs() -> void:
+	# just the rat, just once: he walks up in the very first room and hands you the gun.
+	# after you leave that room you never see him again (for now).
+	if G.floor_num != 1:
+		return
 	var cp := level.cell_pos(level.start_cell)
-	# the rat comes walking across the room at you
 	var rat := NPC.new()
 	rat.kind = "rat"
 	rat.position = cp + Vector3(0.0, 0, -6.0)
-	if G.floor_num == 1:
-		rat.gift = "gun"
-		rat.on_done = _give_gun
-	else:
-		rat.gift = "can"
-		rat.on_done = _refill_can
+	rat.gift = "gun"
+	rat.on_done = _give_gun
 	world.add_child(rat)
-	# you only see him when you're high
-	var ghost := NPC.new()
-	ghost.kind = "ghost"
-	ghost.position = cp + Vector3(2.2, 0, -3.9)
-	world.add_child(ghost)
 
 
 func _give_gun() -> void:
@@ -301,12 +295,6 @@ func _give_gun() -> void:
 	player.chamber = 6
 	G.play("cyl_close")
 	hud.flash_msg("the rat hands you a revolver. six heavy rounds.")
-
-
-func _refill_can() -> void:
-	player.can_charge = 100.0
-	G.play("spray")
-	hud.flash_msg("the rat hands you a fresh can.")
 
 
 # ---------------------------------------------------------------- spawning
@@ -357,8 +345,13 @@ func _process(delta: float) -> void:
 		music.play()
 
 	input_block = maxf(0.0, input_block - delta)
-	if peace and G.state == "play" and level != null and level.cell_of(player.global_position) != level.start_cell:
+	if G.state == "play" and level != null and level.cell_of(player.global_position) != level.start_cell:
 		peace = false
+		# the rat's done his part; once you're out of the room he's gone
+		for n in npcs.duplicate():
+			if is_instance_valid(n) and n.kind == "rat" and n.state == "idle":
+				npcs.erase(n)
+				n.queue_free()
 	var tt := Time.get_ticks_msec() * 0.001
 	if G.state == "title":
 		G.fumes = 0.45 + 0.35 * sin(tt * 0.5)
@@ -410,12 +403,22 @@ func _parse_args() -> void:
 			shot_yaw = a.substr(6).to_float()
 		elif a.begins_with("--pitch="):
 			shot_pitch = a.substr(8).to_float()
+		elif a.begins_with("--look="):
+			shot_look = a.substr(7)
+		elif a.begins_with("--fwd="):
+			shot_fwd = a.substr(6).to_float()
+		elif a.begins_with("--end="):
+			shot_end_override = a.substr(6).to_int()
 
 
 var shot_combat := false
+var shot_shadow := false
 var shot_handoff := false
 var shot_reload := false
 var shot_end := 150
+var shot_end_override := 0
+var shot_fwd := 0.0
+var shot_look := ""   # "rat:2.0" - stand 2 m from the rat, facing it
 
 
 func _exit_tree() -> void:
@@ -429,6 +432,10 @@ func _start_shot() -> void:
 	shot_reload = "--reload" in args
 	if shot_handoff:
 		shot_end = 220
+	if shot_reload:
+		shot_end = 175
+	if shot_end_override > 0:
+		shot_end = shot_end_override
 	G.runs = 1
 	G.floor_num = shot_floor
 	player.reset_run()
@@ -436,6 +443,17 @@ func _start_shot() -> void:
 	load_floor(shot_floor)
 	player.yaw = shot_yaw
 	player.pitch = shot_pitch
+	player.global_position += Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -shot_fwd)
+	if shot_look != "":
+		var parts := shot_look.split(":")
+		for n in npcs:
+			if n.kind == parts[0]:
+				var from: Vector3 = player.global_position - n.global_position
+				from.y = 0.0
+				from = from.normalized().rotated(Vector3.UP, shot_yaw)
+				var dist := parts[1].to_float() if parts.size() > 1 else 2.0
+				player.global_position = n.global_position + from * dist
+				player.yaw = atan2(from.x, from.z)
 	shot_frames = 0
 	if not shot_handoff:
 		player.has_gun = true
@@ -444,6 +462,14 @@ func _start_shot() -> void:
 				n.state = "idle"
 				n.held.visible = false
 	shot_combat = "--combat" in args
+	shot_shadow = "--shadow" in args
+	if shot_shadow:
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		var fwd := Basis(Vector3.UP, player.yaw) * Vector3(0, 0, -1)
+		spawn_enemy(Enemy.Kind.SHADOW, player.global_position + fwd * 7.0)
+		peace = false
 	if shot_combat:
 		var cp := level.cell_pos(level.start_cell)
 		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
@@ -465,19 +491,32 @@ func _shot_tick() -> void:
 	if shot_handoff and shot_frames == shot_end - 10:
 		print("[Info] rat handed over gun: ", player.has_gun, "  chamber: ", player.chamber, "  hp: ", player.hp, "  state: ", G.state)
 	if shot_reload:
-		# fire 3, pocket 2 spares, open, load until pocket is empty (and one extra click), leave it open
+		# fire 3, pocket 3 spares, open, load two, leave it open with one round in hand
+		player.hurt_flash = 0.0
+		player.hp = 100.0
 		if shot_frames in [20, 45, 70]:
 			player.fire_cd = 0.0
 			player.fire()
 		elif shot_frames == 80:
-			player.pocket += 2
+			player.pocket += 3
 			player.toggle_cylinder()
-		elif shot_frames in [95, 110, 125]:
+		elif shot_frames in [95, 115]:
 			var before := "chamber=%d pocket=%d" % [player.chamber, player.pocket]
 			player.fire()
 			print("[Info] LMB while open: ", before, " -> chamber=%d pocket=%d" % [player.chamber, player.pocket])
-		elif shot_frames == 135:
+		elif shot_frames == 160:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
+	if shot_shadow and not enemies.is_empty():
+		player.hp = 100.0
+		player.hurt_flash = 0.0
+		var e = enemies[0]
+		if "--away" in OS.get_cmdline_user_args():
+			# back turned until frame 70, then turn round to face it
+			var to: Vector3 = e.global_position - player.global_position
+			player.yaw = atan2(-to.x, -to.z) + (PI if shot_frames < 70 else 0.0)
+			player.pitch = 0.12
+		if shot_frames % 15 == 0:
+			print("[Info] f=%d state=%s dist=%.2f watched=%s" % [shot_frames, e.sh_state, Vector2(e.global_position.x - player.global_position.x, e.global_position.z - player.global_position.z).length(), e.sh_watched])
 	if shot_combat and shot_frames % 12 == 0:
 		player.hp = 100.0
 		var best = null
