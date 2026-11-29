@@ -780,7 +780,7 @@ func _spawn_contents() -> void:
 			if spot == null:
 				continue
 			G.main.spawn_enemy(_pick_kind(), spot)
-		var kinds := {"paint": 0.35, "shroom": 0.3, "ammo": 0.22}
+		var kinds := {"paint": 0.35, "shroom": 0.3, "ammo": 0.015}   # ammo basically never: go get your bullets back
 		for k in kinds.keys():
 			if rng.randf() < kinds[k]:
 				var ps = _spot(c, 0.5, 2.0, false)
