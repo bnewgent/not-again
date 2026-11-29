@@ -50,7 +50,7 @@ void fragment() {
 	float roll = smoothstep(0.0, 0.04, abs(fract(wpos.y * 0.6 - TIME * 0.35) - 0.5) - 0.02);
 	vec3 col = mix(core_color, rim_color * 2.5, fres) * (0.15 + 1.25 * fumes);
 	col += rim_color * (1.0 - roll) * scan * 1.5;
-	ALBEDO = col + vec3(flash * 1.6);
+	ALBEDO = col + vec3(flash * 3.0);
 	float a = base_alpha * (0.6 + 0.6 * fumes) + fres * 0.5 - n * 0.25 + flash;
 	a *= 1.0 - scan * 0.35 * band;
 	a *= smoothstep(fade_y0, fade_y1, wpos.y + (n - 0.5) * 0.25);

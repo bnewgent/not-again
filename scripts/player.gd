@@ -430,7 +430,7 @@ func _animate_viewmodel(delta: float) -> void:
 
 	var flash_on := flash_t > 0.0
 	flash_light.position = Vector3(0, 0.032, -0.3)
-	flash_light.light_energy = 3.2 if flash_on else 0.0
+	flash_light.light_energy = 6.0 if flash_on else 0.0
 	flash_mesh.visible = flash_on
 	if flash_on:
 		flash_mesh.scale = Vector3.ONE * randf_range(0.7, 1.4)
@@ -686,7 +686,7 @@ func _build_revolver(_metal: Material, dark: Material, wood: Material, _brass: M
 	var fm := SphereMesh.new()
 	fm.radius = 0.05
 	fm.height = 0.1
-	flash_mesh = _vpart(gun, fm, G.emat(Color(1.0, 0.75, 0.3), 6.0), Vector3(0, 0.032, -0.32))
+	flash_mesh = _vpart(gun, fm, G.emat(Color(1.0, 0.75, 0.3), 12.0), Vector3(0, 0.032, -0.32))
 	flash_mesh.visible = false
 
 	# left (loading) hand. origin = the pinch between thumb and index.
