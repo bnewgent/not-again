@@ -333,11 +333,6 @@ func shake(a: float) -> void:
 
 # ---------------------------------------------------------------- per frame
 
-func _hue(c: Color, a: float) -> Color:
-	var h := fmod(c.h + a, 1.0)
-	return Color.from_hsv(h, c.s, c.v)
-
-
 func _process(delta: float) -> void:
 	if music_thread != null and not music_thread.is_alive():
 		music.stream = music_thread.wait_to_finish()
@@ -372,7 +367,9 @@ func _process(delta: float) -> void:
 	player.cam.h_offset = randf_range(-sh, sh)
 	player.cam.v_offset = randf_range(-sh, sh)
 
-	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
+	# fog drifts between dark teal and dark amber as you get high (no hue wheel)
+	var fog_pal: Color = (G.PAL[1] as Color).lerp(G.PAL[0], 0.5 + 0.5 * sin(tt * 0.15)) * 0.22
+	env.fog_light_color = base_fog.lerp(fog_pal, clampf(f + tr, 0.0, 1.0) * 0.8) * (1.0 + f * 1.2)
 	env.glow_intensity = 0.85 + f * 0.45
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)

@@ -3,6 +3,7 @@ shader_type spatial;
 
 global uniform float fumes;
 global uniform float trip;
+#include "res://shaders/palette.gdshaderinc"
 
 uniform vec3 color : source_color = vec3(0.2, 1.0, 0.5);
 uniform vec3 real_color : source_color = vec3(0.3, 0.27, 0.24);
@@ -31,7 +32,7 @@ void vertex() {
 
 void fragment() {
 	float h = clamp((fumes + trip) * 1.4, 0.0, 1.0);
-	vec3 c = hue_shift(color, TIME * fumes * 2.0 + seed + trip * 3.0);
+	vec3 c = mix(color, pal(seed * 0.137 + TIME * 0.05 * (fumes + trip)), 0.35);
 	float scan = 0.6 + 0.4 * step(0.5, fract(FRAGCOORD.y * 0.25));
 	ALBEDO = mix(real_color, c * 0.25, h);
 	ROUGHNESS = mix(0.9, 0.6, h);

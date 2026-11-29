@@ -248,7 +248,7 @@ func _make_mats() -> void:
 	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.45 if sp else 0.0, 1.0, 0.3, 0.6)
 	m["metal"] = G.neon_mat(Color(0.3, 0.31, 0.33), Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
 	m["seat"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(1.0, 0.3, 0.6), 0.3, 0.0, 1.0, 0.6)
-	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 1.6 if sp else 0.0, 1.0, 0.6)
+	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), G.PAL[1], 0.12, 1.6 if sp else 0.0, 1.0, 0.6)
 	m["rock"] = G.neon_mat(Color(0.12, 0.1, 0.12), Color(0.6, 0.2, 1.0), 1.2, 0.3, 0.5, 0.8)
 	m["wood"] = G.neon_mat(Color(0.3, 0.18, 0.1), Color(1.0, 0.5, 0.2), 0.5, 0.0)
 	m["stem"] = G.neon_mat(Color(0.75, 0.7, 0.6), Color(1.0, 1.0, 1.0), 0.2, 0.0, 1.0, 0.3)
@@ -339,8 +339,7 @@ func _shroom_model(pos: Vector3, scl: float, parent: Node3D = null) -> Node3D:
 	_cyl(0.06, 0.09, 0.5, Vector3(0, 0.25, 0), m["stem"], false, root, 8)
 	# real brown/tan caps sober; they light up neon when you're high
 	var real := Color.from_hsv(rng.randf_range(0.05, 0.1), rng.randf_range(0.3, 0.6), rng.randf_range(0.3, 0.6))
-	var hues := [0.85, 0.5, 0.3, 0.08, 0.75]
-	var neon := Color.from_hsv(hues[rng.randi() % hues.size()], 0.8, 1.0)
+	var neon := G.pal_pick(rng)
 	_sphere(0.28, 0.28, Vector3(0, 0.48, 0), G.neon_mat(real, neon, 0.05, 0.0, 1.0, 0.4, 0.7), root, true)
 	return root
 
@@ -442,7 +441,7 @@ func _room_light(c: Vector2i) -> void:
 	if theme != "space":
 		return
 	var a := OmniLight3D.new()
-	a.light_color = Color.from_hsv(rng.randf(), 0.8, 1.0)
+	a.light_color = G.pal_pick(rng)
 	a.light_energy = 0.9
 	a.omni_range = 7.0
 	a.position = cp + Vector3(rng.randf_range(-5, 5), 0.6, rng.randf_range(-5, 5))
@@ -595,12 +594,12 @@ func _decor_space(c: Vector2i) -> void:
 		var spot = _spot(c, 0.7)
 		if spot == null:
 			continue
-		var col := Color.from_hsv(rng.randf_range(0.45, 0.95), 0.8, 1.0)
+		var col := G.pal_pick(rng)
 		var hgt := rng.randf_range(1.5, 3.2)
 		var cr := _cyl(0.0, rng.randf_range(0.35, 0.7), hgt, spot + Vector3(0, hgt * 0.5, 0), G.emat(col, 2.2), true, null, 5)
 		cr.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
 	for i in rng.randi_range(2, 5):
-		var cube := _box(Vector3.ONE * rng.randf_range(0.2, 0.6), cp + Vector3(rng.randf_range(-6, 6), rng.randf_range(2.0, 5.0), rng.randf_range(-6, 6)), G.emat(Color.from_hsv(rng.randf(), 0.7, 1.0), 2.5), false)
+		var cube := _box(Vector3.ONE * rng.randf_range(0.2, 0.6), cp + Vector3(rng.randf_range(-6, 6), rng.randf_range(2.0, 5.0), rng.randf_range(-6, 6)), G.emat(G.pal_pick(rng), 2.5), false)
 		spinners.append([cube, Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))])
 
 
@@ -626,7 +625,7 @@ func _space_backdrop() -> void:
 	for i in 3:
 		var dir2 := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.1, 0.6), rng.randf_range(-1, 1)).normalized()
 		var pr := rng.randf_range(25, 60)
-		_sphere(pr, pr * 2.0, center + dir2 * rng.randf_range(350, 500), G.emat(Color.from_hsv(rng.randf(), 0.6, 1.0), 1.2))
+		_sphere(pr, pr * 2.0, center + dir2 * rng.randf_range(350, 500), G.emat(G.pal_pick(rng), 1.2))
 
 
 func _intrusion(c: Vector2i) -> void:
@@ -645,7 +644,7 @@ func _intrusion(c: Vector2i) -> void:
 			_box(Vector3(0.75, 0.85, 0.14), Vector3(0, 0.8, 0.3), m["seat_trip"], false, row)
 			_shroom_model(Vector3(0, 0.48, 0), 1.2, row)
 		1:
-			var col := Color.from_hsv(rng.randf(), 0.8, 1.0)
+			var col := G.pal_pick(rng)
 			_cyl(0.0, 0.5, 2.6, spot + Vector3(0, 1.3, 0), G.emat(col, 2.5), true, null, 5)
 		2:
 			var tv := Node3D.new()

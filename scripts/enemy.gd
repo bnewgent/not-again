@@ -139,8 +139,7 @@ func _shape(sh: Shape3D, pos: Vector3) -> void:
 
 
 func _build_rat() -> void:
-	var cols := [Color(0.3, 1.0, 0.3), Color(1.0, 0.2, 0.8), Color(0.2, 0.9, 1.0), Color(1.0, 0.9, 0.2)]
-	col = cols[randi() % cols.size()]
+	col = G.pal_pick()
 	var m := _glitch_mat(col, 1.8, Color.from_hsv(randf_range(0.05, 0.1), randf_range(0.15, 0.35), randf_range(0.18, 0.32)))
 	_part(_box(Vector3(0.45, 0.38, 0.75)), m, Vector3(0, 0.3, 0))
 	_part(_box(Vector3(0.32, 0.3, 0.34)), m, Vector3(0, 0.4, -0.5))
@@ -268,8 +267,7 @@ func _cap(r: float, h: float) -> CapsuleMesh:
 
 
 func _build_shroom() -> void:
-	var hues := [0.85, 0.05, 0.75, 0.95]
-	col = Color.from_hsv(hues[randi() % hues.size()], 0.85, 1.0)
+	col = [G.PAL[0], G.PAL[3]][randi() % 2]   # shrooms: amber or coral
 	_part(_cyl(0.16, 0.24, 0.85), G.neon_mat(Color(0.8, 0.75, 0.65), Color(1, 1, 1), 0.15, 0.0, 1.0, 0.4), Vector3(0, 0.42, 0))
 	_part(_sph(0.65, 0.65), _glitch_mat(col, 1.4, Color(0.55, 0.12, 0.08)), Vector3(0, 0.95, 0))
 	var spot := StandardMaterial3D.new()
@@ -289,7 +287,7 @@ func _build_shroom() -> void:
 
 
 func _build_jelly() -> void:
-	col = Color.from_hsv(randf_range(0.45, 0.6), 0.8, 1.0)
+	col = G.PAL[1]   # jellies: teal
 	var m := _glitch_mat(col, 1.6, col * 0.3, 0.8)
 	_part(_sph(0.75, 0.75, true), m, Vector3(0, 0, 0))
 	_part(_sph(0.25, 0.5), G.emat(Color(1, 0.3, 0.9), 4.0), Vector3(0, 0.15, 0), Vector3.ZERO, false)
