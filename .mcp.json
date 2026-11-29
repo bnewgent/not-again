@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "kb": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "kb",
+        "mcp"
+      ]
+    }
+  }
+}

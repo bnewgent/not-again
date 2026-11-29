@@ -1,0 +1,505 @@
+extends Node
+## NOT AGAIN - game manager. Builds everything in code.
+
+const SKY := preload("res://shaders/sky.gdshader")
+const POST := preload("res://shaders/postfx.gdshader")
+
+var world: Node3D
+var level: Level
+var player: Player
+var env: Environment
+var sky_mat: ShaderMaterial
+var post_mat: ShaderMaterial
+var hud: HUD
+var music: AudioStreamPlayer
+var music_thread: Thread = null
+var music_gen: Sfx
+var enemies: Array = []
+var npcs: Array = []
+var shake_amt := 0.0
+var dead_t := 0.0
+var input_block := 0.0
+## true at the start of each floor: nothing wakes up until you leave the first room or fire
+var peace := true
+var lowpass: AudioEffectLowPassFilter
+var reverb: AudioEffectReverb
+var phaser: AudioEffectPhaser
+var base_fog := Color(0.1, 0.06, 0.04)
+
+# debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
+var shot_path := ""
+var shot_frames := 0
+var shot_fumes := 0.0
+var shot_trip := 0.0
+var shot_floor := 1
+var shot_yaw := 0.0
+var shot_pitch := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	G.main = self
+	_setup_input()
+	_setup_audio()
+	world = Node3D.new()
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+	player = Player.new()
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(player)
+	G.player = player
+	_setup_env()
+	_setup_canvas()
+	_parse_args()
+	if shot_path != "" and not ("--title" in OS.get_cmdline_user_args()):
+		_start_shot()
+	else:
+		start_title()
+
+
+# ---------------------------------------------------------------- setup
+
+func _bind(action: String, keys: Array, buttons: Array = []) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		InputMap.action_add_event(action, e)
+	for b in buttons:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = b
+		InputMap.action_add_event(action, mb)
+
+
+func _setup_input() -> void:
+	_bind("move_forward", [KEY_W, KEY_UP])
+	_bind("move_back", [KEY_S, KEY_DOWN])
+	_bind("move_left", [KEY_A, KEY_LEFT])
+	_bind("move_right", [KEY_D, KEY_RIGHT])
+	_bind("jump", [KEY_SPACE])
+	_bind("sprint", [KEY_SHIFT])
+	_bind("reload", [KEY_R])
+	_bind("interact", [KEY_E])
+	_bind("melee", [KEY_F, KEY_V], [MOUSE_BUTTON_MIDDLE])
+	_bind("fire", [], [MOUSE_BUTTON_LEFT])
+	_bind("huff", [KEY_Q], [MOUSE_BUTTON_RIGHT])
+	_bind("pause", [KEY_ESCAPE])
+
+
+func _setup_audio() -> void:
+	lowpass = AudioEffectLowPassFilter.new()
+	lowpass.cutoff_hz = 20000.0
+	AudioServer.add_bus_effect(0, lowpass)
+	reverb = AudioEffectReverb.new()
+	reverb.room_size = 0.85
+	reverb.wet = 0.05
+	AudioServer.add_bus_effect(0, reverb)
+	phaser = AudioEffectPhaser.new()
+	phaser.depth = 1.0
+	AudioServer.add_bus_effect(0, phaser)
+	AudioServer.set_bus_effect_enabled(0, 2, false)
+	music = AudioStreamPlayer.new()
+	music.volume_db = -9.0
+	add_child(music)
+	music_gen = Sfx.new()
+	music_thread = Thread.new()
+	music_thread.start(music_gen.music_inst)
+
+
+func _setup_env() -> void:
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = SKY
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.1
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.fog_enabled = true
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.15
+	we.environment = env
+	add_child(we)
+
+
+func _setup_canvas() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 1
+	add_child(cl)
+	var cr := ColorRect.new()
+	cr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post_mat = ShaderMaterial.new()
+	post_mat.shader = POST
+	cr.material = post_mat
+	cl.add_child(cr)
+	var cl2 := CanvasLayer.new()
+	cl2.layer = 2
+	add_child(cl2)
+	hud = HUD.new()
+	cl2.add_child(hud)
+
+
+func _apply_theme(theme: String) -> void:
+	match theme:
+		"basement":
+			env.ambient_light_color = Color(0.45, 0.35, 0.28)
+			env.ambient_light_energy = 0.35
+			base_fog = Color(0.12, 0.07, 0.04)
+			env.fog_density = 0.035
+			env.fog_sky_affect = 1.0
+		"theater":
+			env.ambient_light_color = Color(0.45, 0.2, 0.45)
+			env.ambient_light_energy = 0.35
+			base_fog = Color(0.3, 0.06, 0.25)
+			env.fog_density = 0.03
+			env.fog_sky_affect = 1.0
+		_:
+			env.ambient_light_color = Color(0.3, 0.35, 0.6)
+			env.ambient_light_energy = 0.5
+			base_fog = Color(0.1, 0.05, 0.2)
+			env.fog_density = 0.006
+			env.fog_sky_affect = 0.0
+	env.fog_light_color = base_fog
+
+
+# ---------------------------------------------------------------- flow
+
+func start_title() -> void:
+	G.state = "title"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	player.reset_run()
+	load_floor(1)
+	hud.banner_t = 0.0
+
+
+func start_run() -> void:
+	G.runs += 1
+	G.floor_num = 1
+	G.kills = 0
+	player.reset_run()
+	G.state = "play"
+	input_block = 0.3
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	load_floor(1)
+
+
+func next_floor() -> void:
+	G.floor_num += 1
+	G.play("portal")
+	load_floor(G.floor_num)
+
+
+func load_floor(n: int) -> void:
+	for ch in world.get_children():
+		world.remove_child(ch)
+		ch.queue_free()
+	enemies.clear()
+	npcs.clear()
+	peace = true
+	level = Level.new()
+	world.add_child(level)
+	G.level = level
+	var th := G.theme_for(n)
+	level.build(n, th, randi())
+	_apply_theme(th)
+	player.place(level.start_pos(), 0.0)
+	_spawn_npcs()
+	hud.banner(G.floor_title(n))
+
+
+func game_over() -> void:
+	G.state = "dead"
+	dead_t = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	G.play("death", null, 0.0, 0.4)
+
+
+func _pause(on: bool) -> void:
+	if on:
+		G.state = "paused"
+		get_tree().paused = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		G.state = "play"
+		get_tree().paused = false
+		input_block = 0.2
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func toggle_fullscreen() -> void:
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F11 or (event.physical_keycode == KEY_ENTER and event.alt_pressed):
+			toggle_fullscreen()
+			get_viewport().set_input_as_handled()
+			return
+	if event.is_action_pressed("pause"):
+		if G.state == "play":
+			_pause(true)
+		elif G.state == "paused":
+			_pause(false)
+		return
+	var clicked: bool = event is InputEventMouseButton and event.pressed
+	var key: bool = event is InputEventKey and event.pressed and not event.echo
+	match G.state:
+		"title":
+			if clicked or key:
+				start_run()
+		"dead":
+			if dead_t > 1.2 and (clicked or key):
+				start_run()
+		"paused":
+			if clicked:
+				_pause(false)
+		"play":
+			if clicked and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				input_block = 0.2
+
+
+# ---------------------------------------------------------------- NPCs
+
+func _spawn_npcs() -> void:
+	var cp := level.cell_pos(level.start_cell)
+	# the rat comes walking across the room at you
+	var rat := NPC.new()
+	rat.kind = "rat"
+	rat.position = cp + Vector3(0.0, 0, -6.0)
+	if G.floor_num == 1:
+		rat.gift = "gun"
+		rat.on_done = _give_gun
+	else:
+		rat.gift = "can"
+		rat.on_done = _refill_can
+	world.add_child(rat)
+	# you only see him when you're high
+	var ghost := NPC.new()
+	ghost.kind = "ghost"
+	ghost.position = cp + Vector3(2.2, 0, -3.9)
+	world.add_child(ghost)
+
+
+func _give_gun() -> void:
+	player.has_gun = true
+	player.chamber = 6
+	G.play("cyl_close")
+	hud.flash_msg("the rat hands you a revolver. six heavy rounds.")
+
+
+func _refill_can() -> void:
+	player.can_charge = 100.0
+	G.play("spray")
+	hud.flash_msg("the rat hands you a fresh can.")
+
+
+# ---------------------------------------------------------------- spawning
+
+func spawn_enemy(kind: int, pos: Vector3) -> void:
+	var e := Enemy.new()
+	e.kind = kind
+	e.position = pos + Vector3(0, 0.1, 0)
+	world.add_child(e)
+
+
+func spawn_pickup(kind: String, pos: Vector3) -> void:
+	var p := Pickup.new()
+	p.kind = kind
+	p.position = pos
+	world.add_child(p)
+
+
+func spawn_bullet_pickup(pos: Vector3, vel: Vector3) -> void:
+	var b := BulletPickup.new()
+	b.position = pos
+	b.linear_velocity = vel
+	world.add_child(b)
+
+
+func spawn_burst(pos: Vector3, col: Color, count: int, speed: float) -> void:
+	var b := Burst.new()
+	b.position = pos
+	world.add_child(b)
+	b.setup(col, count, speed)
+
+
+func shake(a: float) -> void:
+	shake_amt = maxf(shake_amt, a)
+
+
+# ---------------------------------------------------------------- per frame
+
+func _hue(c: Color, a: float) -> Color:
+	var h := fmod(c.h + a, 1.0)
+	return Color.from_hsv(h, c.s, c.v)
+
+
+func _process(delta: float) -> void:
+	if music_thread != null and not music_thread.is_alive():
+		music.stream = music_thread.wait_to_finish()
+		music_thread = null
+		music.play()
+
+	input_block = maxf(0.0, input_block - delta)
+	if peace and G.state == "play" and level != null and level.cell_of(player.global_position) != level.start_cell:
+		peace = false
+	var tt := Time.get_ticks_msec() * 0.001
+	if G.state == "title":
+		G.fumes = 0.45 + 0.35 * sin(tt * 0.5)
+		G.trip = 0.2
+	if G.state == "dead":
+		dead_t += delta
+
+	var f := G.fumes
+	var tr := G.trip
+	post_mat.set_shader_parameter("hurt", player.hurt_flash)
+	var bo: float = player.blackout
+	if G.state == "dead":
+		bo = minf(0.75, dead_t)
+	post_mat.set_shader_parameter("blackout", bo)
+
+	shake_amt = maxf(0.0, shake_amt - delta * 1.8)
+	var sh := shake_amt * shake_amt * 0.12
+	player.cam.h_offset = randf_range(-sh, sh)
+	player.cam.v_offset = randf_range(-sh, sh)
+
+	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
+	env.glow_intensity = 0.9 + f * 0.8
+
+	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
+	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * (0.35 if player.huffing else 1.0)
+	reverb.wet = 0.05 + 0.45 * f
+	AudioServer.set_bus_effect_enabled(0, 2, tr > 0.08)
+	phaser.depth = clampf(1.0 + tr * 3.0, 0.1, 4.0)
+
+	if shot_path != "":
+		_shot_tick()
+
+
+# ---------------------------------------------------------------- debug screenshot
+
+func _parse_args() -> void:
+	if not OS.get_cmdline_user_args().is_empty():
+		Engine.max_fps = 60   # test runs: frames == game time
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot="):
+			shot_path = a.substr(7)
+		elif a.begins_with("--fumes="):
+			shot_fumes = a.substr(8).to_float()
+		elif a.begins_with("--trip="):
+			shot_trip = a.substr(7).to_float()
+		elif a.begins_with("--floor="):
+			shot_floor = a.substr(8).to_int()
+		elif a.begins_with("--yaw="):
+			shot_yaw = a.substr(6).to_float()
+		elif a.begins_with("--pitch="):
+			shot_pitch = a.substr(8).to_float()
+
+
+var shot_combat := false
+var shot_handoff := false
+var shot_reload := false
+var shot_end := 150
+
+
+func _exit_tree() -> void:
+	if music_thread != null:
+		music_thread.wait_to_finish()
+
+
+func _start_shot() -> void:
+	var args := OS.get_cmdline_user_args()
+	shot_handoff = "--handoff" in args
+	shot_reload = "--reload" in args
+	if shot_handoff:
+		shot_end = 220
+	G.runs = 1
+	G.floor_num = shot_floor
+	player.reset_run()
+	G.state = "play"
+	load_floor(shot_floor)
+	player.yaw = shot_yaw
+	player.pitch = shot_pitch
+	shot_frames = 0
+	if not shot_handoff:
+		player.has_gun = true
+		for n in npcs:
+			if n.kind == "rat":
+				n.state = "idle"
+				n.held.visible = false
+	shot_combat = "--combat" in args
+	if shot_combat:
+		var cp := level.cell_pos(level.start_cell)
+		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
+		spawn_enemy(Enemy.Kind.SHROOM, cp + Vector3(1.5, 0, -1.5))
+		spawn_enemy(Enemy.Kind.SHADOW, cp + Vector3(0, 0, -2.0))
+		spawn_enemy(Enemy.Kind.JELLY, cp + Vector3(0, 0, -4.0))
+
+
+func _shot_tick() -> void:
+	shot_frames += 1
+	if G.state == "title":
+		if shot_frames == 150:
+			get_viewport().get_texture().get_image().save_png(shot_path)
+			print("[Pass] saved title screenshot")
+			get_tree().quit()
+		return
+	G.fumes = shot_fumes
+	G.trip = shot_trip
+	if shot_handoff and shot_frames == shot_end - 10:
+		print("[Info] rat handed over gun: ", player.has_gun, "  chamber: ", player.chamber, "  hp: ", player.hp, "  state: ", G.state)
+	if shot_reload:
+		# fire 3, pocket 2 spares, open, load until pocket is empty (and one extra click), leave it open
+		if shot_frames in [20, 45, 70]:
+			player.fire_cd = 0.0
+			player.fire()
+		elif shot_frames == 80:
+			player.pocket += 2
+			player.toggle_cylinder()
+		elif shot_frames in [95, 110, 125]:
+			var before := "chamber=%d pocket=%d" % [player.chamber, player.pocket]
+			player.fire()
+			print("[Info] LMB while open: ", before, " -> chamber=%d pocket=%d" % [player.chamber, player.pocket])
+		elif shot_frames == 135:
+			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
+	if shot_combat and shot_frames % 12 == 0:
+		player.hp = 100.0
+		var best = null
+		var bd := 999.0
+		for e in enemies:
+			var d: float = e.global_position.distance_to(player.global_position)
+			if d < bd:
+				bd = d
+				best = e
+		if best != null:
+			var to: Vector3 = best.global_position + Vector3(0, 0.6, 0) - player.cam.global_position
+			player.yaw = atan2(-to.x, -to.z)
+			player.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+			if shot_frames % 24 == 0:
+				player.swing()
+			else:
+				player.fire_cd = 0.0
+				player.fire()
+		if shot_frames == 120:
+			print("[Info] enemies left: ", enemies.size(), " kills: ", G.kills, " chamber: ", player.chamber, " pocket: ", player.pocket, " pickups on floor: ", get_tree().get_nodes_in_group("x").size())
+	if shot_frames == shot_end:
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(shot_path)
+		print("[Pass] saved screenshot to ", shot_path)
+		get_tree().quit()

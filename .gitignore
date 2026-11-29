@@ -1,0 +1,7 @@
+# Godot cache
+.godot/
+*.import
+
+# big binaries that don't belong in git
+Godot_v*_win64.exe
+*.zip
