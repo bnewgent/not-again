@@ -59,7 +59,7 @@ func _ready() -> void:
 		Kind.RAT:
 			_build_rat()
 			hp = 30.0 * mult
-			speed = 6.0 + 0.25 * G.floor_num
+			speed = (6.0 + 0.25 * G.floor_num) * 0.95
 		Kind.SHADOW:
 			_build_shadow()
 			hp = 150.0 * mult

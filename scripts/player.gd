@@ -2,8 +2,8 @@ extends CharacterBody3D
 class_name Player
 ## Charlie. Revolver, nail bat, a can of paint, and a rag.
 
-const WALK := 6.5
-const SPRINT := 9.5
+const WALK := 6.175     # 6.5 - 5%
+const SPRINT := 9.025   # 9.5 - 5%
 const JUMP := 5.6
 const GRAV := 17.0
 

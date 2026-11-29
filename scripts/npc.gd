@@ -94,7 +94,7 @@ func _rat(delta: float) -> void:
 				var d: Vector3 = p.global_position - global_position
 				d.y = 0.0
 				if d.length() > 1.6:
-					global_position += d.normalized() * 2.8 * delta
+					global_position += d.normalized() * 2.66 * delta   # 2.8 - 5%
 					walking = true
 				else:
 					state = "give"
