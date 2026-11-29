@@ -380,7 +380,7 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 
 func _ai_shadow(delta: float, dt: float, p, dist: float, flat: Vector3) -> void:
 	sh_t += dt
-	var h := clampf(G.fumes + G.trip * 0.8, 0.0, 1.0)
+	var h := clampf(G.vis_fumes() + G.vis_trip() * 0.8, 0.0, 1.0)
 	var presence := 0.5 + 0.5 * smoothstep(0.0, 0.6, h)
 	var dir := flat.normalized() if dist > 0.01 else Vector3.ZERO
 
@@ -642,7 +642,7 @@ func _shadow_death() -> void:
 
 
 func _fx_col() -> Color:
-	var h := clampf((G.fumes + G.trip) * 1.4, 0.0, 1.0)
+	var h := clampf((G.vis_fumes() + G.vis_trip()) * 1.4, 0.0, 1.0)
 	if kind == Kind.JELLY or kind == Kind.SHADOW:
 		h = 1.0
 	return Color(0.4, 0.03, 0.03).lerp(col, h)

@@ -359,8 +359,8 @@ func _process(delta: float) -> void:
 	if G.state == "dead":
 		dead_t += delta
 
-	var f := G.fumes
-	var tr := G.trip
+	var f := G.vis_fumes()
+	var tr := G.vis_trip()
 	post_mat.set_shader_parameter("hurt", player.hurt_flash)
 	var bo: float = player.blackout
 	if G.state == "dead":

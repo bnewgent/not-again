@@ -193,7 +193,7 @@ func _update_huff(delta: float, blocked: bool) -> void:
 			huff_snd_t = 0.95
 	else:
 		huff_snd_t = 0.0
-		G.fumes = maxf(0.0, G.fumes - 0.055 * delta)
+		G.fumes = maxf(0.0, G.fumes - 0.075 * delta)
 	if Input.is_action_just_pressed("huff") and can_charge <= 0.0 and not blocked:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
 	G.trip = maxf(0.0, G.trip - 0.018 * delta)
@@ -380,8 +380,8 @@ func _process(delta: float) -> void:
 	rotation.y = yaw
 	head.rotation.x = pitch
 	var tt := Time.get_ticks_msec() * 0.001
-	var f := G.fumes
-	var tr := G.trip
+	var f := G.vis_fumes()
+	var tr := G.vis_trip()
 	head.rotation.z = sin(tt * 0.9) * 0.08 * f + sin(tt * 0.37) * 0.12 * tr
 	var fov_t := 82.0 + sin(tt * 1.3) * 6.0 * f + tr * 8.0 * sin(tt * 0.5) - (6.0 if huffing else 0.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 6.0))
@@ -444,8 +444,8 @@ func _animate_viewmodel(delta: float) -> void:
 		crot = Vector3(0.9, 0.2, 0.3)
 	can_node.position = can_node.position.lerp(ct, minf(1.0, delta * 10.0))
 	can_node.rotation = can_node.rotation.lerp(crot, minf(1.0, delta * 10.0))
-	can_band.emission = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002 * (1.0 + G.fumes * 4.0), 1.0), 0.9, 1.0)
-	can_band.emission_energy_multiplier = G.fumes * 2.0
+	can_band.emission = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002 * (1.0 + G.vis_fumes() * 4.0), 1.0), 0.9, 1.0)
+	can_band.emission_energy_multiplier = G.vis_fumes() * 2.0
 
 	bat.visible = bat_t >= 0.0
 	if bat_t >= 0.0:

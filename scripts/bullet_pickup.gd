@@ -36,7 +36,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	t += delta
-	light.light_energy = 0.35 + sin(t * 5.0) * 0.2 + G.fumes * 1.2
+	light.light_energy = 0.35 + sin(t * 5.0) * 0.2 + G.vis_fumes() * 1.2
 	var p = G.player
 	if p == null or p.dead or G.state != "play":
 		return

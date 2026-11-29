@@ -88,11 +88,12 @@ func _draw() -> void:
 
 
 func _draw_play(p, w: float, h: float, tt: float) -> void:
-	var f := G.fumes
+	var f := G.fumes            # gameplay value: bars, warnings
+	var vf := G.vis_fumes()     # eased value: how wobbly things look
 	# crosshair
 	var c := Vector2(w * 0.5, h * 0.5)
-	var hc := Color.from_hsv(fmod(tt * 0.3, 1.0), 0.8 * f, 1.0, 0.85)
-	var gap := 6.0 + f * 6.0 * (1.0 + sin(tt * 3.0))
+	var hc := Color.from_hsv(fmod(tt * 0.3, 1.0), 0.8 * vf, 1.0, 0.85)
+	var gap := 6.0 + vf * 6.0 * (1.0 + sin(tt * 3.0))
 	for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		draw_line(c + d * gap, c + d * (gap + 7.0), hc, 2.0)
 	draw_circle(c, 1.5, hc)
