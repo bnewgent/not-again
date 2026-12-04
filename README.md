@@ -4,7 +4,7 @@ Charlie wakes up in a strange place. He fell asleep down here sniffin' paint wit
 
 A first-person roguelike shooter. Six heavy bullets: shoot them, then go pick them back up and load them by hand. Huff paint to heal, and the grimy basement turns into breathing neon. Huff too much and you black out.
 
-Floors alternate between the basement and a cinema where the laundry room used to be, harder each time.
+Floors go basement, laundry room, then a cinema where the laundry room used to be, and repeat harder.
 
 ## Run it
 

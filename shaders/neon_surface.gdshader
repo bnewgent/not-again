@@ -13,6 +13,8 @@ uniform float wobble = 1.0;
 uniform float grime = 0.5;
 uniform float rough = 0.85;
 uniform float metallic_v = 0.0;
+uniform float check = 0.0;   // tile size in meters, 0 = no checkerboard
+uniform vec3 check_color : source_color = vec3(0.2);
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -60,6 +62,11 @@ void fragment() {
 	} else {
 		uv = wpos.xy;
 	}
+	vec3 tile = base_color;
+	if (check > 0.0) {
+		vec2 ck = floor(uv / check);
+		tile = mix(base_color, check_color, mod(ck.x + ck.y, 2.0));
+	}
 	uv /= grid;
 	vec2 fw = fwidth(uv) + 1e-4;
 	vec2 g = abs(fract(uv - 0.5) - 0.5) / fw;
@@ -67,7 +74,7 @@ void fragment() {
 
 	float h = clamp(fumes + trip * 0.7, 0.0, 1.5);
 	float gn = vnoise(wpos * 1.7) * 0.6 + vnoise(wpos * 6.0) * 0.4;
-	vec3 base = base_color * mix(1.0, 0.45 + gn, grime);
+	vec3 base = tile * mix(1.0, 0.45 + gn, grime);
 
 	// paint blotches that bloom when you're high
 	float blot = smoothstep(0.8, 0.82, vnoise(wpos * 1.4 + 3.1) * 0.8 + vnoise(wpos * 5.0) * 0.2);

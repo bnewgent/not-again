@@ -157,6 +157,11 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.35
 			base_fog = Color(0.12, 0.07, 0.04)
 			env.fog_density = 0.035
+		"laundry":
+			env.ambient_light_color = Color(0.43, 0.45, 0.41)
+			env.ambient_light_energy = 0.42
+			base_fog = Color(0.06, 0.075, 0.06)
+			env.fog_density = 0.025
 		"theater":
 			env.ambient_light_color = Color(0.45, 0.2, 0.45)
 			env.ambient_light_energy = 0.35

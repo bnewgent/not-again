@@ -7,6 +7,7 @@ const DOOR := 4.0    # doorway width
 const T := 0.5       # wall thickness
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const SCREEN := preload("res://shaders/screen.gdshader")
+const SWIRL := preload("res://shaders/swirl.gdshader")
 
 var theme := "basement"
 var H := 4.5
@@ -32,6 +33,8 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 	match theme:
 		"basement":
 			H = 4.5
+		"laundry":
+			H = 3.8
 		"theater":
 			H = 7.5
 	_make_mats()
@@ -41,6 +44,8 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 		match theme:
 			"basement":
 				_decor_basement(c)
+			"laundry":
+				_decor_laundry(c)
 			"theater":
 				_decor_theater(c)
 		if c != start_cell and floor_num > 1 and rng.randf() < 0.25:
@@ -203,6 +208,22 @@ func _make_mats() -> void:
 			m["ceil"] = G.neon_mat(Color(0.1, 0.09, 0.08), Color(0.2, 0.8, 1.0), 1.0, 0.0)
 			m["door"] = G.neon_mat(Color(0.32, 0.2, 0.11), Color(1.0, 0.55, 0.15), 0.3, 0.0)
 			m["light"] = Color(1.0, 0.72, 0.45)
+		"laundry":
+			var cyan := Color(0.15, 0.85, 1.0)
+			m["floor"] = G.neon_mat(Color(0.5, 0.49, 0.41), cyan, 1.6, 0.0, 1.0, 0.5, 0.45)
+			m["floor"].set_shader_parameter("check", 0.8)
+			m["floor"].set_shader_parameter("check_color", Color(0.2, 0.29, 0.25))
+			m["wall"] = G.neon_mat(Color(0.4, 0.42, 0.35), cyan, 1.6, 0.0, 1.0, 0.6)
+			m["ceil"] = G.neon_mat(Color(0.36, 0.37, 0.33), cyan, 1.6, 0.0)
+			m["ceil"].set_shader_parameter("check", 0.8)
+			m["ceil"].set_shader_parameter("check_color", Color(0.3, 0.31, 0.27))
+			m["door"] = G.neon_mat(Color(0.3, 0.31, 0.32), Color(0.4, 0.5, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
+			m["light"] = Color(0.95, 0.98, 0.9)
+			m["washer"] = G.neon_mat(Color(0.6, 0.61, 0.58), Color(0.5, 0.35, 1.0), 0.46, 0.0, 1.0, 0.3, 0.4)
+			m["chrome"] = G.neon_mat(Color(0.5, 0.51, 0.53), Color(1.0, 0.4, 0.85), 0.06, 0.0, 1.0, 0.1, 0.25, 0.3)
+			m["panel"] = G.neon_mat(Color(0.04, 0.04, 0.05), Color(0.2, 0.9, 1.0), 0.1, 0.0, 1.0, 0.1, 0.3)
+			m["glass"] = _swirl_mat(Color(0.035, 0.045, 0.055), 0.0, 0.0, 0.12)
+			m["suds"] = _swirl_mat(Color(0.2, 0.21, 0.18), 1.0, 0.07, 0.06)
 		"theater":
 			m["floor"] = G.neon_mat(Color(0.2, 0.04, 0.07), Color(1.0, 0.1, 0.7), 0.8, 0.0)
 			m["wall"] = G.neon_mat(Color(0.26, 0.03, 0.06), Color(0.6, 0.2, 1.0), 1.5, 0.0, 1.0, 0.7)
@@ -216,6 +237,32 @@ func _make_mats() -> void:
 	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 0.0, 1.0, 0.6)
 	m["wood"] = G.neon_mat(Color(0.3, 0.18, 0.1), Color(1.0, 0.5, 0.2), 0.5, 0.0)
 	m["stem"] = G.neon_mat(Color(0.75, 0.7, 0.6), Color(1.0, 1.0, 1.0), 0.2, 0.0, 1.0, 0.3)
+
+
+func _swirl_mat(real: Color, ragged: float, lift: float, rough: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SWIRL
+	mat.set_shader_parameter("real_color", real)
+	mat.set_shader_parameter("ragged", ragged)
+	mat.set_shader_parameter("lift", lift)
+	mat.set_shader_parameter("rough", rough)
+	return mat
+
+
+## Many copies of one mesh in one draw call.
+func _multi(mesh: Mesh, mat: Material, xforms: Array) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	add_child(mi)
 
 
 func _add(n: Node3D, parent: Node3D) -> void:
@@ -388,6 +435,23 @@ func _room_light(c: Vector2i) -> void:
 			_cyl(0.01, 0.01, 0.85, l.position + Vector3(0, 0.45, 0), m["metal"])
 			if rng.randf() < 0.35:
 				flicker_lights.append(l)
+		"laundry":
+			l.light_energy = 2.8
+			l.omni_range = 14.0
+			l.position = cp + Vector3(0, H - 0.45, -3.4)
+			l.shadow_enabled = true
+			_tube(l.position)
+			if rng.randf() < 0.25:
+				flicker_lights.append(l)
+			# second tube: no shadows, to keep it cheap
+			var l2 := OmniLight3D.new()
+			l2.light_color = m["light"]
+			l2.light_energy = 1.9
+			l2.omni_range = 11.0
+			l2.position = cp + Vector3(0, H - 0.45, 3.4)
+			l2.set_meta("base", l2.light_energy)
+			add_child(l2)
+			_tube(l2.position)
 		"theater":
 			l.light_energy = 2.2
 			l.omni_range = 15.0
@@ -443,6 +507,144 @@ func _decor_basement(c: Vector2i) -> void:
 			_shroom_model(base + Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5)), rng.randf_range(0.5, 1.4))
 	for i in rng.randi_range(2, 5):
 		_splat(cp + Vector3(rng.randf_range(-7, 7), 0, rng.randf_range(-7, 7)))
+
+
+## Ceiling fixture with two fluorescent tubes. Returns the tubes.
+func _tube(p: Vector3) -> Array:
+	var top := Vector3(p.x, H - 0.06, p.z)
+	_box(Vector3(2.0, 0.12, 0.42), top, m["metal"], false)
+	var out := []
+	for dz in [-0.1, 0.1]:
+		var tb := _cyl(0.025, 0.025, 1.85, top + Vector3(0, -0.1, dz), G.emat(Color(0.88, 1.0, 0.9), 2.5), false, null, 8)
+		tb.rotation.z = PI * 0.5
+		tb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		out.append(tb)
+	return out
+
+
+const WASH_W := 0.92
+
+func _decor_laundry(c: Vector2i) -> void:
+	var cp := cell_pos(c)
+	var parts := {"body": [], "ring": [], "glass": [], "panel": []}
+	for d in DIRS:
+		if adj[c].has(c + d):
+			for side in [-1.0, 1.0]:   # either side of the doorway
+				if rng.randf() < 0.5:
+					_washers(cp, d, side * 4.5, 3, parts)
+		elif rng.randf() < 0.2:
+			_lost_sign(cp, d)
+		else:
+			_washers(cp, d, 0.0, 13, parts)
+	var body := BoxMesh.new()
+	body.size = Vector3(0.9, 0.96, 0.78)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.25
+	ring.outer_radius = 0.33
+	ring.rings = 20
+	ring.ring_segments = 6
+	var glass := QuadMesh.new()
+	glass.size = Vector2(0.56, 0.56)
+	var panel := BoxMesh.new()
+	panel.size = Vector3(0.5, 0.09, 0.03)
+	_multi(body, m["washer"], parts["body"])
+	_multi(ring, m["chrome"], parts["ring"])
+	_multi(glass, m["glass"], parts["glass"])
+	_multi(panel, m["panel"], parts["panel"])
+	if rng.randf() < 0.7:
+		_folding_table(c)
+	for i in rng.randi_range(1, 3):
+		var spot = _spot(c, 0.8)
+		if spot != null:
+			_clothes(spot, rng.randf_range(0.8, 1.2), null)
+			_collider(self, _shape_box(Vector3(1.0, 0.5, 1.0)), spot + Vector3(0, 0.25, 0))   # solid, so bullets can't hide inside
+	for i in rng.randi_range(1, 2):
+		var pm := PlaneMesh.new()
+		var sz := rng.randf_range(2.0, 4.5)
+		pm.size = Vector2(sz, sz * rng.randf_range(0.6, 1.0))
+		pm.subdivide_width = 4
+		pm.subdivide_depth = 4
+		var pud := _mi(pm, cp + Vector3(rng.randf_range(-4.5, 4.5), 0.012 + 0.004 * i, rng.randf_range(-4.5, 4.5)), m["suds"])
+		pud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in rng.randi_range(0, 2):
+		_shroom_model(cp + Vector3(rng.randf_range(-6, 6), 0, rng.randf_range(-6, 6)), rng.randf_range(0.5, 1.0))
+
+
+## A run of n washers against the wall on side d, centered `off` meters along it.
+func _washers(cp: Vector3, d: Vector2i, off: float, n: int, parts: Dictionary) -> void:
+	var out := Vector3(d.x, 0, d.y)
+	var along := Vector3(d.y, 0, -d.x)
+	var b := Basis(Vector3.UP, atan2(-out.x, -out.z))   # local +Z looks into the room
+	var wall := cp + out * (S * 0.5 - T * 0.5 - 0.41) + along * off
+	var upper := n if rng.randf() < 0.45 else rng.randi_range(0, n)
+	for row in 2:
+		var cnt := n if row == 0 else upper
+		if cnt == 0:
+			continue
+		for i in cnt:
+			var p := wall + along * (i - (n - 1) * 0.5) * WASH_W + Vector3(0, row * 0.98, 0)
+			parts["body"].append(Transform3D(b, p + Vector3(0, 0.48, 0)))
+			parts["ring"].append(Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), p + b * Vector3(0, 0.42, 0.4)))
+			parts["glass"].append(Transform3D(b, p + b * Vector3(0, 0.42, 0.425)))
+			parts["panel"].append(Transform3D(b, p + b * Vector3(-0.12, 0.86, 0.395)))
+		var holder := Node3D.new()
+		holder.position = wall + along * ((cnt - 1) - (n - 1)) * 0.5 * WASH_W + Vector3(0, row * 0.98 + 0.49, 0)
+		holder.basis = b
+		add_child(holder)
+		_collider(holder, _shape_box(Vector3(cnt * WASH_W, 0.98, 0.8)))
+
+
+func _lost_sign(cp: Vector3, d: Vector2i) -> void:
+	var out := Vector3(d.x, 0, d.y)
+	var root := Node3D.new()
+	root.position = cp + out * (S * 0.5 - T * 0.5 - 0.03) + Vector3(0, 2.2, 0)
+	root.rotation.y = atan2(-out.x, -out.z)
+	add_child(root)
+	_box(Vector3(1.7, 0.8, 0.04), Vector3.ZERO, G.neon_mat(Color(0.6, 0.57, 0.46), Color(1.0, 0.5, 0.2), 0.4, 0.0, 0.0, 0.5), false, root)
+	var label := Label3D.new()
+	label.text = "LOST"
+	label.font_size = 128
+	label.pixel_size = 0.0042
+	label.outline_size = 0
+	label.modulate = Color(0.5, 0.06, 0.05)
+	label.shaded = true
+	label.position = Vector3(0, 0, 0.035)
+	root.add_child(label)
+
+
+func _folding_table(c: Vector2i) -> void:
+	var spot = _spot(c, 1.6)
+	if spot == null:
+		return
+	var root := Node3D.new()
+	root.position = spot
+	root.rotation.y = rng.randi_range(0, 1) * PI * 0.5
+	add_child(root)
+	_box(Vector3(2.6, 0.08, 1.2), Vector3(0, 0.9, 0), m["washer"], false, root)
+	for lx in [-1.2, 1.2]:
+		for lz in [-0.5, 0.5]:
+			_box(Vector3(0.07, 0.86, 0.07), Vector3(lx, 0.43, lz), m["metal"], false, root)
+	_collider(root, _shape_box(Vector3(2.6, 0.94, 1.2)), Vector3(0, 0.47, 0))
+	_clothes(Vector3(-0.6, 0.93, 0), 0.6, root)
+	if rng.randf() < 0.6:
+		_clothes(Vector3(0.7, 0.93, 0.1), 0.45, root)
+
+
+## A heap of somebody's laundry.
+func _clothes(pos: Vector3, scl: float, parent: Node3D) -> void:
+	var real := [Color(0.42, 0.38, 0.3), Color(0.35, 0.1, 0.09), Color(0.13, 0.19, 0.3), Color(0.5, 0.48, 0.43), Color(0.2, 0.22, 0.17)]
+	var neon := [Color(1.0, 0.8, 0.1), Color(1.0, 0.15, 0.5), Color(0.2, 0.6, 1.0), Color(0.7, 0.3, 1.0), Color(0.2, 1.0, 0.6)]
+	var root := Node3D.new()
+	root.position = pos
+	root.scale = Vector3.ONE * scl
+	_add(root, parent)
+	for i in 8:
+		var k := rng.randi() % real.size()
+		var a := i * 2.4
+		var r := 0.12 * sqrt(float(i)) if i > 0 else 0.0
+		var lump := _sphere(0.34, 0.68, Vector3(cos(a) * r, 0.22 - r * 0.45 + rng.randf_range(0.0, 0.06), sin(a) * r) * Vector3(1.4, 1.0, 1.4), G.neon_mat(real[k], neon[k], 0.15, 0.0, 1.0, 0.6, 1.0), root)
+		lump.scale = Vector3(rng.randf_range(0.8, 1.2), rng.randf_range(0.35, 0.6), rng.randf_range(0.6, 0.9))
+		lump.rotation = Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))
 
 
 func _workbench(c: Vector2i) -> void:
