@@ -766,7 +766,7 @@ func _spawn_contents() -> void:
 		if c == start_cell:
 			continue
 		var d: int = dist_from_start.get(c, 1)
-		var count := 1 + int(floor_num * 0.6) + rng.randi_range(0, 2)
+		var count := mini(1 + int(floor_num * 0.4) + rng.randi_range(0, 1), 4)
 		if d <= 1:
 			count = maxi(1, count - 1)
 		for i in count:
