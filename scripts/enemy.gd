@@ -217,12 +217,15 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 
 
 func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
-	var pulse := 1.0 + maxf(0.0, 0.6 - shoot_cd) * 0.4
+	# the last 0.6 s before a shot is the wind-up squash; hold there until it can see you
+	if shoot_cd < 0.6 and not (active and dist < 28.0 and _los(p)):
+		shoot_cd = 0.6
+	var pulse := 1.0 + clampf(0.6 - shoot_cd, 0.0, 0.6) * 0.4
 	model.scale = Vector3(pulse, 1.0 / pulse, pulse)
 	if not active:
 		return
 	_face(flat.normalized())
-	if shoot_cd <= 0.0 and dist < 28.0 and _los(p):
+	if shoot_cd <= 0.0:
 		shoot_cd = randf_range(1.6, 2.6)
 		_shoot(p, global_position + Vector3(0, 1.0, 0), 9.0)
 	velocity = Vector3(0, velocity.y - 20.0 * dt, 0)
