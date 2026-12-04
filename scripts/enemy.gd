@@ -25,6 +25,9 @@ var seed_v := 0.0
 var squeak_t := 0.0
 var dying := false
 var bite := 10.0
+var startle := 0.0           # the beat between a rat seeing you and rushing you
+
+const STARTLE := 0.35
 
 # dust moth
 const MOTH_SPEED := 2.8
@@ -32,7 +35,7 @@ const MOTH_SWOOP := 5.2      # still under Player.WALK
 const MOTH_EAT := 4.0        # seconds on a lamp before it goes out
 const MOTH_WINDUP := 0.7
 var wings: Array = []        # [pivot, side, phase]
-var home := Vector2i.ZERO
+var home := 0                # area it lives in
 var lamp = null
 var moth_state := "seek"     # seek, cling, dark, windup, swoop
 var moth_t := 0.0
@@ -68,7 +71,7 @@ func _ready() -> void:
 			hp = 60.0 * mult
 			collision_mask = 1
 			position.y = 2.0
-			home = G.level.cell_of(position)
+			home = G.level.area_of(position)
 			shots_seen = G.player.shots
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
@@ -269,7 +272,7 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector3(to_p.x, 0, to_p.z)
 	var dist := flat.length()
 	if not active and not G.main.peace:
-		if dist < 7.0 or (dist < 22.0 and _los(p)):
+		if dist < 22.0 and _los(p):   # it has to actually see you. no hearing through walls
 			_wake()
 	match kind:
 		Kind.RAT, Kind.ROACH:
@@ -288,6 +291,13 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		return
+	if startle > 0.0:
+		startle -= dt
+		model.position.y = maxf(0.0, sin((STARTLE - startle) / STARTLE * PI)) * 0.3
+		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		move_and_slide()
+		_face(Vector3(to_p.x, 0, to_p.z).normalized())
+		return
 	model.position.y = absf(sin(t * 16.0)) * (0.12 if kind == Kind.RAT else 0.03)
 	path_t -= dt
 	if path_t <= 0.0:
@@ -298,7 +308,7 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 	if dir.length() > 0.01:
 		dir = dir.normalized()
 	if dist > 3.0:
-		dir = dir.rotated(Vector3.UP, sin(t * 5.0 + seed_v) * 0.35)
+		dir = dir.rotated(Vector3.UP, sin(t * 5.0 + seed_v) * 0.2)
 	knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
 	velocity.x = dir.x * speed * ts + knock.x
 	velocity.z = dir.z * speed * ts + knock.z
@@ -374,8 +384,8 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 				_moth_to("seek")
 		"dark":
 			# slow circles near the ceiling until you give yourself away
-			var c: Vector3 = G.level.cell_pos(home)
-			target = c + Vector3(cos(t * 0.5 + seed_v) * 3.5, 2.6, sin(t * 0.5 + seed_v) * 3.5)
+			var c: Vector3 = G.level.area_center(home)
+			target = c + Vector3(cos(t * 0.5 + seed_v) * 2.5, 2.6, sin(t * 0.5 + seed_v) * 2.5)
 			if p.shots != shots_seen:
 				shots_seen = p.shots
 				if global_position.distance_to(p.shot_pos) < 16.0 and _los(p):
@@ -403,11 +413,11 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 				_moth_to("dark")
 			elif global_position.distance_to(swoop_to) < 0.4 or moth_t > 4.0:
 				_moth_to("dark")
-	if moth_state != "swoop" and G.level.cell_of(global_position) != home:
-		target = G.level.next_waypoint(global_position, G.level.cell_pos(home))
+	if moth_state != "swoop" and G.level.area_of(global_position) != home:
+		target = G.level.next_waypoint(global_position, G.level.area_center(home))
 		target.y = 1.8   # back under the door frame
 	squeak_t -= dt
-	if squeak_t <= 0.0 and moth_state != "cling":
+	if active and squeak_t <= 0.0 and moth_state != "cling":
 		squeak_t = randf_range(1.6, 2.6)
 		G.play("flutter", global_position, -8.0, randf_range(0.85, 1.05))
 	var to := target - global_position
@@ -471,6 +481,7 @@ func _los(p) -> bool:
 func _wake() -> void:
 	active = true
 	if kind == Kind.RAT:
+		startle = STARTLE
 		G.play("squeak", global_position, 0.0, 1.3)
 
 

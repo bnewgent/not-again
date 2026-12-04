@@ -296,7 +296,7 @@ func _spawn_npcs() -> void:
 	# after you leave that room you never see him again (for now).
 	if G.floor_num != 1:
 		return
-	var cp := level.cell_pos(level.start_cell)
+	var cp := level.area_center(0)
 	var rat := NPC.new()
 	rat.kind = "rat"
 	rat.position = cp + Vector3(0.0, 0, -6.0)
@@ -360,7 +360,7 @@ func _process(delta: float) -> void:
 		music.play()
 
 	input_block = maxf(0.0, input_block - delta)
-	if G.state == "play" and level != null and level.cell_of(player.global_position) != level.start_cell:
+	if G.state == "play" and level != null and level.area_of(player.global_position) != 0:
 		peace = false
 		# the rat's done his part; once you're out of the room he's gone
 		for n in npcs.duplicate():
@@ -477,7 +477,7 @@ func _start_shot() -> void:
 				n.held.visible = false
 	shot_combat = "--combat" in args
 	if shot_combat:
-		var cp := level.cell_pos(level.start_cell)
+		var cp := level.area_center(0)
 		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
 		spawn_enemy(Enemy.Kind.SHROOM, cp + Vector3(1.5, 0, -1.5))
 
