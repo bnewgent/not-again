@@ -7,7 +7,6 @@ const DOOR := 4.0    # doorway width
 const T := 0.5       # wall thickness
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const SCREEN := preload("res://shaders/screen.gdshader")
-const PORTAL := preload("res://shaders/portal.gdshader")
 
 var theme := "basement"
 var H := 4.5
@@ -22,7 +21,6 @@ var rng := RandomNumberGenerator.new()
 var m := {}
 var blocked := {}
 var path_cache := {}
-var spinners: Array = []
 var flicker_lights: Array = []
 var t := 0.0
 
@@ -36,8 +34,6 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 			H = 4.5
 		"theater":
 			H = 7.5
-		_:
-			H = 1.2
 	_make_mats()
 	_gen_layout()
 	_build_geometry()
@@ -47,22 +43,14 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_basement(c)
 			"theater":
 				_decor_theater(c)
-			_:
-				_decor_space(c)
 		if c != start_cell and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(c)
-	if theme == "space":
-		_space_backdrop()
-	_make_portal()
+	_make_exit_door()
 	_spawn_contents()
 
 
 func _process(delta: float) -> void:
 	t += delta
-	for s in spinners:
-		var n: Node3D = s[0]
-		if is_instance_valid(n):
-			n.rotation += (s[1] as Vector3) * delta
 	for l in flicker_lights:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
@@ -221,19 +209,11 @@ func _make_mats() -> void:
 			m["ceil"] = G.neon_mat(Color(0.05, 0.03, 0.06), Color(1.0, 0.2, 0.8), 2.0, 0.0)
 			m["door"] = G.neon_mat(Color(0.12, 0.12, 0.13), Color(1.0, 0.15, 0.6), 0.3, 0.0, 1.0, 0.3, 0.5, 0.6)
 			m["light"] = Color(1.0, 0.75, 0.55)
-		_:
-			m["floor"] = G.neon_mat(Color(0.05, 0.05, 0.1), Color(0.1, 0.9, 1.0), 2.0, 1.0, 1.0, 0.3, 0.4, 0.3)
-			m["wall"] = G.neon_mat(Color(0.1, 0.1, 0.16), Color(1.0, 0.2, 0.9), 0.4, 1.4)
-			m["ceil"] = m["wall"]
-			m["door"] = G.emat(Color(0.2, 1.0, 0.9), 3.5)
-			m["light"] = Color(0.45, 0.6, 1.0)
-	var sp := theme == "space"
 	m["crate"] = G.neon_mat(Color(0.38, 0.24, 0.12), Color(1.0, 0.6, 0.1), 0.35, 0.0)
-	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.45 if sp else 0.0, 1.0, 0.3, 0.6)
+	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.0, 1.0, 0.3, 0.6)
 	m["metal"] = G.neon_mat(Color(0.3, 0.31, 0.33), Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
 	m["seat"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(1.0, 0.3, 0.6), 0.3, 0.0, 1.0, 0.6)
-	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 1.6 if sp else 0.0, 1.0, 0.6)
-	m["rock"] = G.neon_mat(Color(0.12, 0.1, 0.12), Color(0.6, 0.2, 1.0), 1.2, 0.3, 0.5, 0.8)
+	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 0.0, 1.0, 0.6)
 	m["wood"] = G.neon_mat(Color(0.3, 0.18, 0.1), Color(1.0, 0.5, 0.2), 0.5, 0.0)
 	m["stem"] = G.neon_mat(Color(0.75, 0.7, 0.6), Color(1.0, 1.0, 1.0), 0.2, 0.0, 1.0, 0.3)
 
@@ -357,8 +337,7 @@ func _build_geometry() -> void:
 	for c in rooms.keys():
 		var cp := cell_pos(c)
 		_box(Vector3(S, T, S), cp + Vector3(0, -T * 0.5, 0), m["floor"])
-		if theme != "space":
-			_box(Vector3(S, T, S), cp + Vector3(0, H + T * 0.5, 0), m["ceil"])
+		_box(Vector3(S, T, S), cp + Vector3(0, H + T * 0.5, 0), m["ceil"])
 		for d in DIRS:
 			var n: Vector2i = c + d
 			if (d.x < 0 or d.y < 0) and rooms.has(n):
@@ -385,9 +364,8 @@ func _edge(c: Vector2i, d: Vector2i) -> void:
 	for s in [-1.0, 1.0]:
 		var p := center + (Vector3(off * s, 0, 0) if along_x else Vector3(0, 0, off * s))
 		_wall(p, seg + T * 0.5, along_x, H)
-	var door_h := 3.2 if theme != "space" else 3.0
-	if theme != "space":
-		_wall(center, DOOR, along_x, H - door_h, door_h)
+	var door_h := 3.2
+	_wall(center, DOOR, along_x, H - door_h, door_h)
 	# neon door frame
 	for s in [-1.0, 1.0]:
 		var pp := center + (Vector3(DOOR * 0.5 * s, 0, 0) if along_x else Vector3(0, 0, DOOR * 0.5 * s))
@@ -417,20 +395,8 @@ func _room_light(c: Vector2i) -> void:
 			l.light_color = Color.from_hsv(rng.randf_range(0.02, 0.1), 0.45, 1.0)
 			l.light_energy = 1.4
 			l.shadow_enabled = true
-		_:
-			l.light_energy = 1.4
-			l.omni_range = 14.0
-			l.position = cp + Vector3(0, 4.5, 0)
 	l.set_meta("base", l.light_energy)
 	add_child(l)
-	if theme != "space":
-		return
-	var a := OmniLight3D.new()
-	a.light_color = Color.from_hsv(rng.randf(), 0.8, 1.0)
-	a.light_energy = 0.9
-	a.omni_range = 7.0
-	a.position = cp + Vector3(rng.randf_range(-5, 5), 0.6, rng.randf_range(-5, 5))
-	add_child(a)
 
 
 # ---------------------------------------------------------------- decoration
@@ -571,54 +537,12 @@ func _decor_theater(c: Vector2i) -> void:
 		_splat(cp + Vector3(rng.randf_range(-7, 7), 0, rng.randf_range(-7, 7)))
 
 
-func _decor_space(c: Vector2i) -> void:
-	var cp := cell_pos(c)
-	# floating island underside
-	_cyl(S * 0.55, 0.6, 7.0, cp + Vector3(0, -T - 3.5, 0), m["rock"], false, null, 6).rotation.y = rng.randf() * TAU
-	for i in rng.randi_range(2, 4):
-		var spot = _spot(c, 0.7)
-		if spot == null:
-			continue
-		var col := Color.from_hsv(rng.randf_range(0.45, 0.95), 0.8, 1.0)
-		var hgt := rng.randf_range(1.5, 3.2)
-		var cr := _cyl(0.0, rng.randf_range(0.35, 0.7), hgt, spot + Vector3(0, hgt * 0.5, 0), G.emat(col, 2.2), true, null, 5)
-		cr.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
-	for i in rng.randi_range(2, 5):
-		var cube := _box(Vector3.ONE * rng.randf_range(0.2, 0.6), cp + Vector3(rng.randf_range(-6, 6), rng.randf_range(2.0, 5.0), rng.randf_range(-6, 6)), G.emat(Color.from_hsv(rng.randf(), 0.7, 1.0), 2.5), false)
-		spinners.append([cube, Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))])
-
-
-func _space_backdrop() -> void:
-	var dl := DirectionalLight3D.new()
-	dl.light_color = Color(0.7, 0.75, 1.0)
-	dl.light_energy = 0.6
-	dl.rotation = Vector3(-0.9, 0.6, 0)
-	add_child(dl)
-	var center := Vector3.ZERO
-	for c in rooms.keys():
-		center += cell_pos(c)
-	center /= float(rooms.size())
-	var rock: Material = m["rock"]
-	for i in 40:
-		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 1)).normalized()
-		var p := center + dir * rng.randf_range(60, 140)
-		var r := rng.randf_range(1.0, 6.0)
-		var a := _sphere(r, r * 1.6, p, rock)
-		(a.mesh as SphereMesh).radial_segments = 7
-		(a.mesh as SphereMesh).rings = 4
-		spinners.append([a, Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3), 0)])
-	for i in 3:
-		var dir2 := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.1, 0.6), rng.randf_range(-1, 1)).normalized()
-		var pr := rng.randf_range(25, 60)
-		_sphere(pr, pr * 2.0, center + dir2 * rng.randf_range(350, 500), G.emat(Color.from_hsv(rng.randf(), 0.6, 1.0), 1.2))
-
-
 func _intrusion(c: Vector2i) -> void:
 	## Stuff that doesn't belong here. The house is leaking into itself.
 	var spot = _spot(c, 1.0)
 	if spot == null:
 		return
-	match rng.randi() % 4:
+	match rng.randi() % 3:
 		0:
 			var row := Node3D.new()
 			row.position = spot
@@ -629,9 +553,6 @@ func _intrusion(c: Vector2i) -> void:
 			_box(Vector3(0.75, 0.85, 0.14), Vector3(0, 0.8, 0.3), m["seat_trip"], false, row)
 			_shroom_model(Vector3(0, 0.48, 0), 1.2, row)
 		1:
-			var col := Color.from_hsv(rng.randf(), 0.8, 1.0)
-			_cyl(0.0, 0.5, 2.6, spot + Vector3(0, 1.3, 0), G.emat(col, 2.5), true, null, 5)
-		2:
 			var tv := Node3D.new()
 			tv.position = spot
 			tv.rotation.y = rng.randf() * TAU
@@ -645,44 +566,6 @@ func _intrusion(c: Vector2i) -> void:
 		_:
 			var p := _cyl(0.25, 0.25, 3.0, spot + Vector3(0, 1.5, 0), m["pipe"], true)
 			p.rotation.z = rng.randf_range(-0.3, 0.3)
-
-
-func _make_portal() -> void:
-	if theme != "space":
-		_make_exit_door()
-		return
-	var cp := cell_pos(exit_cell)
-	exit_pos = cp
-	var root := Node3D.new()
-	root.position = cp
-	add_child(root)
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 1.25
-	tm.outer_radius = 1.5
-	tm.rings = 32
-	ring.mesh = tm
-	ring.material_override = G.emat(Color(1.0, 0.2, 0.9), 4.0)
-	ring.rotation.x = PI * 0.5
-	ring.position.y = 1.7
-	root.add_child(ring)
-	var disc := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(2.6, 2.6)
-	disc.mesh = qm
-	var pm := ShaderMaterial.new()
-	pm.shader = PORTAL
-	disc.material_override = pm
-	disc.position.y = 1.7
-	root.add_child(disc)
-	_cyl(1.6, 1.7, 0.12, cp + Vector3(0, 0.06, 0), G.emat(Color(0.2, 1.0, 0.9), 2.0))
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.3, 0.9)
-	l.light_energy = 3.0
-	l.omni_range = 9.0
-	l.position = cp + Vector3(0, 2.0, 0)
-	add_child(l)
-	spinners.append([root, Vector3(0, 0.7, 0)])
 
 
 ## A plain door standing in the middle of the room, going nowhere. Or down.
@@ -746,19 +629,8 @@ func _make_exit_door() -> void:
 
 func _pick_kind() -> int:
 	var r := rng.randf()
-	match theme:
-		"basement":
-			if r < 0.67:
-				return Enemy.Kind.RAT
-			return Enemy.Kind.SHROOM
-		"theater":
-			if r < 0.6:
-				return Enemy.Kind.RAT
-			return Enemy.Kind.SHROOM
-		_:
-			if r < 0.55:
-				return Enemy.Kind.JELLY
-			return Enemy.Kind.RAT
+	var rats := 0.67 if theme == "basement" else 0.6
+	return Enemy.Kind.RAT if r < rats else Enemy.Kind.SHROOM
 
 
 func _spawn_contents() -> void:

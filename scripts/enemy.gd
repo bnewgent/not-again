@@ -1,8 +1,8 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats, spore shrooms, space jellies.
+## Glitch rats and spore shrooms.
 
-enum Kind { RAT, SHROOM, JELLY }
+enum Kind { RAT, SHROOM }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 
@@ -14,7 +14,6 @@ var attack_cd := 0.0
 var shoot_cd := 2.0
 var model: Node3D
 var geo: Array = []
-var tendrils: Array = []
 var col := Color(0.3, 1.0, 0.4)
 var flash := 0.0
 var waypoint := Vector3.ZERO
@@ -43,12 +42,6 @@ func _ready() -> void:
 			_build_shroom()
 			hp = 60.0 * mult
 			collision_mask = 1
-		Kind.JELLY:
-			_build_jelly()
-			hp = 70.0 * mult
-			speed = 3.2
-			collision_mask = 1
-			position.y = 2.2
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -151,20 +144,6 @@ func _build_shroom() -> void:
 	_shape(sh, Vector3(0, 0.65, 0))
 
 
-func _build_jelly() -> void:
-	col = Color.from_hsv(randf_range(0.45, 0.6), 0.8, 1.0)
-	var m := _glitch_mat(col, 1.6, col * 0.3, 0.8)
-	_part(_sph(0.75, 0.75, true), m, Vector3(0, 0, 0))
-	_part(_sph(0.25, 0.5), G.emat(Color(1, 0.3, 0.9), 4.0), Vector3(0, 0.15, 0), Vector3.ZERO, false)
-	for i in 6:
-		var a := i * TAU / 6.0
-		var tn := _part(_cyl(0.04, 0.01, 1.4, 5), m, Vector3(cos(a) * 0.45, -0.7, sin(a) * 0.45))
-		tendrils.append(tn)
-	var sh := SphereShape3D.new()
-	sh.radius = 0.75
-	_shape(sh, Vector3(0, 0, 0))
-
-
 func _black() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0, 0, 0)
@@ -200,8 +179,6 @@ func _physics_process(delta: float) -> void:
 			_ai_rat(delta, dt, ts, p, dist, to_p)
 		Kind.SHROOM:
 			_ai_shroom(dt, p, dist, flat)
-		Kind.JELLY:
-			_ai_jelly(delta, dt, ts, p, dist, flat)
 	if global_position.y < -30.0:
 		G.main.enemies.erase(self)
 		queue_free()
@@ -250,36 +227,6 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 		_shoot(p, global_position + Vector3(0, 1.0, 0), 9.0)
 	velocity = Vector3(0, velocity.y - 20.0 * dt, 0)
 	move_and_slide()
-
-
-func _ai_jelly(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3) -> void:
-	for i in tendrils.size():
-		var tn: MeshInstance3D = tendrils[i]
-		tn.rotation = Vector3(sin(t * 3.0 + i) * 0.3, 0, cos(t * 2.5 + i * 1.7) * 0.3)
-	var hover: float = p.global_position.y + 2.2 + sin(t) * 0.3
-	if not active:
-		global_position.y = lerpf(global_position.y, hover, minf(1.0, delta))
-		return
-	var dir := Vector3.ZERO
-	if dist > 9.0:
-		path_t -= dt
-		if path_t <= 0.0:
-			path_t = 0.3
-			waypoint = G.level.next_waypoint(global_position, p.global_position)
-		dir = waypoint - global_position
-		dir.y = 0.0
-		dir = dir.normalized()
-	elif dist < 5.0:
-		dir = -flat.normalized()
-	else:
-		dir = flat.normalized().rotated(Vector3.UP, PI * 0.5) * 0.5
-	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
-	velocity = dir * speed * ts + knock
-	velocity.y = (hover - global_position.y) * 2.0
-	move_and_slide()
-	if shoot_cd <= 0.0 and dist < 24.0 and _los(p):
-		shoot_cd = randf_range(1.2, 2.0)
-		_shoot(p, global_position + Vector3(0, -0.4, 0), 11.0)
 
 
 func _shoot(p, from: Vector3, spd: float) -> void:
@@ -341,6 +288,4 @@ func die() -> void:
 
 func _fx_col() -> Color:
 	var h := clampf((G.fumes + G.trip) * 1.4, 0.0, 1.0)
-	if kind == Kind.JELLY:
-		h = 1.0
 	return Color(0.4, 0.03, 0.03).lerp(col, h)

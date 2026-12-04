@@ -1,14 +1,12 @@
 extends Node
 ## NOT AGAIN - game manager. Builds everything in code.
 
-const SKY := preload("res://shaders/sky.gdshader")
 const POST := preload("res://shaders/postfx.gdshader")
 
 var world: Node3D
 var level: Level
 var player: Player
 var env: Environment
-var sky_mat: ShaderMaterial
 var post_mat: ShaderMaterial
 var hud: HUD
 var music: AudioStreamPlayer
@@ -110,12 +108,8 @@ func _setup_audio() -> void:
 func _setup_env() -> void:
 	var we := WorldEnvironment.new()
 	env = Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	sky_mat = ShaderMaterial.new()
-	sky_mat.shader = SKY
-	sky.sky_material = sky_mat
-	env.sky = sky
+	env.background_mode = Environment.BG_COLOR   # every floor is indoors
+	env.background_color = Color.BLACK
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -157,19 +151,11 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.35
 			base_fog = Color(0.12, 0.07, 0.04)
 			env.fog_density = 0.035
-			env.fog_sky_affect = 1.0
 		"theater":
 			env.ambient_light_color = Color(0.45, 0.2, 0.45)
 			env.ambient_light_energy = 0.35
 			base_fog = Color(0.3, 0.06, 0.25)
 			env.fog_density = 0.03
-			env.fog_sky_affect = 1.0
-		_:
-			env.ambient_light_color = Color(0.3, 0.35, 0.6)
-			env.ambient_light_energy = 0.5
-			base_fog = Color(0.1, 0.05, 0.2)
-			env.fog_density = 0.006
-			env.fog_sky_affect = 0.0
 	env.fog_light_color = base_fog
 
 
@@ -465,7 +451,6 @@ func _start_shot() -> void:
 		var cp := level.cell_pos(level.start_cell)
 		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
 		spawn_enemy(Enemy.Kind.SHROOM, cp + Vector3(1.5, 0, -1.5))
-		spawn_enemy(Enemy.Kind.JELLY, cp + Vector3(0, 0, -4.0))
 
 
 func _shot_tick() -> void:

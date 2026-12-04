@@ -4,7 +4,7 @@ Charlie wakes up in a strange place. He fell asleep down here sniffin' paint wit
 
 A first-person roguelike shooter. Six heavy bullets: shoot them, then go pick them back up and load them by hand. Huff paint to heal, and the grimy basement turns into breathing neon. Huff too much and you black out.
 
-Floors cycle through the basement, a cinema where the laundry room used to be, and outer space, then repeat harder.
+Floors alternate between the basement and a cinema where the laundry room used to be, harder each time.
 
 ## Run it
 
@@ -29,6 +29,6 @@ Everything (levels, models, sound, music) is generated in code. There are no ass
 ## Layout
 
 - `scripts/` game code (GDScript): `main.gd` runs the game, `level.gd` builds floors, `player.gd`, `enemy.gd`, `npc.gd`, `sfx.gd` (procedural audio)
-- `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), enemies, sky
+- `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), enemies, cinema screen
 
 Test screenshot: `Godot_v4.7.2-stable_win64.exe --path . -- --shot=out.png --floor=2 --fumes=0.7`
