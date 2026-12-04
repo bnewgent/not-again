@@ -17,7 +17,7 @@ Everything (levels, models, sound, music) is generated in code. There are no ass
 
 | Key | Action |
 |---|---|
-| WASD / Shift / Space | move / sprint / jump |
+| WASD / Space | move / jump |
 | Left mouse | fire (with cylinder open: load one round) |
 | R | swing the cylinder open / shut |
 | Right mouse or Q | huff paint |

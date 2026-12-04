@@ -3,7 +3,6 @@ class_name Player
 ## Charlie. Revolver, nail bat, a can of paint, and a rag.
 
 const WALK := 6.175     # 6.5 - 5%
-const SPRINT := 9.025   # 9.5 - 5%
 const JUMP := 5.6
 const GRAV := 17.0
 
@@ -165,7 +164,7 @@ func _physics_process(delta: float) -> void:
 	var wish := Basis(Vector3.UP, yaw) * Vector3(input.x, 0, input.y)
 	if G.fumes > 0.4:
 		wish = wish.rotated(Vector3.UP, sin(Time.get_ticks_msec() * 0.0013) * 0.4 * (G.fumes - 0.4))
-	var spd := SPRINT if G.held("sprint") else WALK
+	var spd := WALK
 	if huffing:
 		spd *= 0.55
 	var accel := 60.0 if is_on_floor() else 18.0

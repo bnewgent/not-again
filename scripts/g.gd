@@ -17,7 +17,7 @@ var binds := {}        # action -> {"keys": [...], "buttons": [...]}, filled by 
 
 
 ## Is any key/button bound to this action physically held right now?
-## Reads raw key/button state, so held modifiers (Shift for sprint) can never stop
+## Reads raw key/button state, so a held modifier (like Shift) can never stop
 ## another action from registering the way modifier-matching in the action map can.
 func held(action: String) -> bool:
 	var b = binds.get(action)

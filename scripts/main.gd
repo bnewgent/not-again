@@ -79,7 +79,6 @@ func _setup_input() -> void:
 	_bind("move_left", [KEY_A, KEY_LEFT])
 	_bind("move_right", [KEY_D, KEY_RIGHT])
 	_bind("jump", [KEY_SPACE])
-	_bind("sprint", [KEY_SHIFT])
 	_bind("reload", [KEY_R])
 	_bind("interact", [KEY_E])
 	_bind("melee", [KEY_F, KEY_V], [MOUSE_BUTTON_MIDDLE])
@@ -526,17 +525,18 @@ func _shot_tick() -> void:
 		get_tree().quit()
 
 
-## Test: hold Shift (sprint) and make sure everything else still registers.
+## Test: holding Shift changes nothing. Same walk speed, and everything else still registers.
 func _shift_sim() -> void:
 	var f := shot_frames
 	if f == 5:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # like a real session: mouse already grabbed
 	if f == 20:
-		_sim_key(KEY_SHIFT, true)
-	elif f == 30:
 		_sim_key(KEY_W, true)
+	elif f == 40:
+		print("[Info] W: speed=%.2f (walk is %.2f)" % [Vector2(player.velocity.x, player.velocity.z).length(), player.WALK])
+		_sim_key(KEY_SHIFT, true)
 	elif f == 60:
-		print("[Info] shift+W: speed=%.2f (sprint is %.2f)" % [Vector2(player.velocity.x, player.velocity.z).length(), player.SPRINT])
+		print("[Info] shift+W: speed=%.2f (walk is %.2f)" % [Vector2(player.velocity.x, player.velocity.z).length(), player.WALK])
 		_sim_mouse(MOUSE_BUTTON_LEFT, true)
 	elif f == 62:
 		_sim_mouse(MOUSE_BUTTON_LEFT, false)

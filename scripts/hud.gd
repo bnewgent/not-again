@@ -162,7 +162,7 @@ func _draw_play(p, w: float, h: float, tt: float) -> void:
 
 func _draw_controls(y: float) -> void:
 	var lines := [
-		"WASD move   SHIFT sprint   SPACE jump",
+		"WASD move   SPACE jump",
 		"LMB  fire revolver  (6 heavy bullets. go pick them back up.)",
 		"RMB / Q  huff paint  (heals. gets you high: slow-mo, harder hits, ricochets)",
 		"F / MMB  swing nail bat  (bat spores back at them)",
