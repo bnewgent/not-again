@@ -2,6 +2,7 @@ extends Node
 ## NOT AGAIN - game manager. Builds everything in code.
 
 const POST := preload("res://shaders/postfx.gdshader")
+const MUSIC_ON := false   # off for now
 
 var world: Node3D
 var level: Level
@@ -104,9 +105,10 @@ func _setup_audio() -> void:
 	music = AudioStreamPlayer.new()
 	music.volume_db = -9.0
 	add_child(music)
-	music_gen = Sfx.new()
-	music_thread = Thread.new()
-	music_thread.start(music_gen.music_inst)
+	if MUSIC_ON:
+		music_gen = Sfx.new()
+		music_thread = Thread.new()
+		music_thread.start(music_gen.music_inst)
 
 
 func _setup_env() -> void:

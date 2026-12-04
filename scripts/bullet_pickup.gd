@@ -2,7 +2,6 @@ extends RigidBody3D
 class_name BulletPickup
 ## A spent heavy bullet lying around. Walk near it to grab it.
 
-const TINK_ON := false   # off for now
 const TINK_EVERY := 5.0
 
 var t := 0.0
@@ -52,11 +51,11 @@ func _physics_process(delta: float) -> void:
 		p.collect_bullet()
 		queue_free()
 		return
-	if TINK_ON and linear_velocity.length() < 0.5:
+	if linear_velocity.length() < 0.5:
 		tink_t -= delta
 		if tink_t <= 0.0:
 			tink_t = TINK_EVERY
-			G.play("tink", global_position, -12.0, randf_range(0.95, 1.05))
+			G.play("tink", global_position, -4.0, randf_range(0.95, 1.05))
 	if global_position.y < -20.0:
 		global_position = p.safe_pos + Vector3(0, 1.5, 0)
 		linear_velocity = Vector3.ZERO
