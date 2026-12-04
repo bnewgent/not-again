@@ -27,6 +27,7 @@ var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
+var start_floor := 1
 var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
 var shot_path := ""
 var shot_frames := 0
@@ -40,7 +41,11 @@ var shot_pitch := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G.main = self
-	testing = not OS.get_cmdline_user_args().is_empty()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--start="):   # a normal game, just from a later floor
+			start_floor = maxi(1, a.substr(8).to_int())
+		else:
+			testing = true
 	if testing:
 		get_window().unfocusable = true
 	_setup_input()
@@ -188,13 +193,14 @@ func start_title() -> void:
 
 func start_run() -> void:
 	G.runs += 1
-	G.floor_num = 1
+	G.floor_num = start_floor
 	G.kills = 0
 	player.reset_run()
+	player.has_gun = start_floor > 1   # the rat is only on floor 1
 	G.state = "play"
 	input_block = 0.3
 	_grab_mouse()
-	load_floor(1)
+	load_floor(start_floor)
 
 
 func next_floor() -> void:
