@@ -47,7 +47,7 @@ func _physics_process(delta: float) -> void:
 		var hp: Vector3 = hit["position"]
 		var n: Vector3 = hit["normal"]
 		if col is Enemy:
-			col.take_damage(dmg, vel.normalized())
+			col.hit_shape(hit["shape"], dmg, vel.normalized())
 			_drop(hp - vel.normalized() * 0.4, Vector3.UP * 2.0)
 			return
 		if col is BOSS_PART:

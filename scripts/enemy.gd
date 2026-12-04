@@ -5,6 +5,7 @@ class_name Enemy
 enum Kind { RAT, SHROOM, MOTH, ROACH }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
+const CLOUD := preload("res://scripts/spore_cloud.gd")
 const WING := preload("res://shaders/moth_wing.gdshader")
 
 var kind: int = Kind.RAT
@@ -28,6 +29,12 @@ var bite := 10.0
 var startle := 0.0           # the beat between a rat seeing you and rushing you
 
 const STARTLE := 0.35
+const HEARING := 18.0        # how far off a gunshot brings rats over
+var hunt = null              # where it heard a shot. it sneaks over, still silent
+var flank := 0.0             # which side it swings round to when there's room
+const STEM_H := 1.1          # mushroom stalk. the only place that hurts it
+var stem: CollisionShape3D
+var puff_cd := 0.0
 
 # dust moth
 const MOTH_SPEED := 2.8
@@ -66,6 +73,7 @@ func _ready() -> void:
 			hp = 20.0 * mult
 			speed = 4.4
 			bite = 5.0
+			flank = 0.0
 		Kind.MOTH:
 			_build_moth()
 			hp = 60.0 * mult
@@ -76,6 +84,7 @@ func _ready() -> void:
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
+	flank = [-1.0, 0.0, 1.0][randi() % 3]
 
 
 # ---------------------------------------------------------------- models
@@ -157,22 +166,24 @@ func _build_rat() -> void:
 func _build_shroom() -> void:
 	var hues := [0.85, 0.05, 0.75, 0.95]
 	col = Color.from_hsv(hues[randi() % hues.size()], 0.85, 1.0)
-	_part(_cyl(0.16, 0.24, 0.85), G.neon_mat(Color(0.8, 0.75, 0.65), Color(1, 1, 1), 0.15, 0.0, 1.0, 0.4), Vector3(0, 0.42, 0))
-	_part(_sph(0.65, 0.65), _glitch_mat(col, 1.4, Color(0.55, 0.12, 0.08)), Vector3(0, 0.95, 0))
+	_part(_cyl(0.18, 0.26, STEM_H), G.neon_mat(Color(0.8, 0.75, 0.65), Color(1, 1, 1), 0.15, 0.0, 1.0, 0.4), Vector3(0, STEM_H * 0.5, 0))
+	_part(_sph(0.65, 0.65), _glitch_mat(col, 1.4, Color(0.55, 0.12, 0.08)), Vector3(0, STEM_H + 0.17, 0))
 	var spot := StandardMaterial3D.new()
 	spot.albedo_color = Color(0.9, 0.88, 0.8)
 	for i in 7:
 		var a := randf() * TAU
 		var e := randf_range(0.3, 1.2)
-		var p := Vector3(cos(a) * sin(e) * 0.6, cos(e) * 0.3 + 0.95, sin(a) * sin(e) * 0.6)
+		var p := Vector3(cos(a) * sin(e) * 0.6, cos(e) * 0.3 + STEM_H + 0.17, sin(a) * sin(e) * 0.6)
 		_part(_sph(0.07, 0.14), spot, p, Vector3.ZERO, false)
 	# one big eye on the stem
-	_part(_sph(0.11, 0.22), G.emat(Color(1, 0.95, 0.9), 0.4), Vector3(0, 0.55, -0.17), Vector3.ZERO, false)
-	_part(_sph(0.05, 0.1), _black(), Vector3(0, 0.55, -0.26), Vector3.ZERO, false)
+	_part(_sph(0.11, 0.22), G.emat(Color(1, 0.95, 0.9), 0.4), Vector3(0, 0.62, -0.18), Vector3.ZERO, false)
+	_part(_sph(0.05, 0.1), _black(), Vector3(0, 0.62, -0.27), Vector3.ZERO, false)
 	var sh := CylinderShape3D.new()
-	sh.radius = 0.6
-	sh.height = 1.3
-	_shape(sh, Vector3(0, 0.65, 0))
+	sh.radius = 0.26
+	sh.height = STEM_H
+	_shape(sh, Vector3(0, STEM_H * 0.5, 0))
+	stem = get_child(get_child_count() - 1)
+	_shape(_sph(0.65, 0.65).create_convex_shape(), Vector3(0, STEM_H + 0.17, 0))
 
 
 func _build_roach() -> void:
@@ -267,6 +278,7 @@ func _physics_process(delta: float) -> void:
 	var dt := delta * ts
 	t += dt
 	attack_cd -= dt
+	puff_cd -= dt
 	shoot_cd -= dt
 	var to_p: Vector3 = p.global_position - global_position
 	var flat := Vector3(to_p.x, 0, to_p.z)
@@ -288,12 +300,21 @@ func _physics_process(delta: float) -> void:
 
 func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) -> void:
 	if not active:
-		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		var creep := Vector3.ZERO
+		if hunt != null:
+			var w: Vector3 = G.level.next_waypoint(global_position, hunt) - global_position
+			w.y = 0.0
+			if global_position.distance_to(Vector3(hunt.x, global_position.y, hunt.z)) < 1.5:
+				hunt = null
+			else:
+				creep = w.normalized() * speed * 0.6 * ts
+				_face(creep.normalized())
+		velocity = Vector3(creep.x, velocity.y - 20.0 * delta, creep.z)
 		move_and_slide()
 		return
 	if startle > 0.0:
 		startle -= dt
-		model.position.y = maxf(0.0, sin((STARTLE - startle) / STARTLE * PI)) * 0.3
+		model.position.y = maxf(0.0, sin(clampf((STARTLE - startle) / STARTLE, 0.0, 1.0) * PI)) * 0.3
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		_face(Vector3(to_p.x, 0, to_p.z).normalized())
@@ -302,7 +323,7 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 	path_t -= dt
 	if path_t <= 0.0:
 		path_t = 0.25
-		waypoint = G.level.next_waypoint(global_position, p.global_position)
+		waypoint = G.level.next_waypoint(global_position, _flank_spot(p, to_p, dist))
 	var dir := waypoint - global_position
 	dir.y = 0.0
 	if dir.length() > 0.01:
@@ -325,6 +346,22 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 		G.play("squeak", global_position, -6.0 if kind == Kind.RAT else -14.0, randf_range(0.7, 1.4) * (1.0 if kind == Kind.RAT else 1.7))
 
 
+## Come round the side if there's floor there. Two of them won't line up for one bullet.
+func _flank_spot(p, to_p: Vector3, dist: float) -> Vector3:
+	var at: Vector3 = p.global_position
+	if flank == 0.0 or dist < 3.5 or G.level.plan == null:
+		return at
+	var out := Vector3(to_p.z, 0, -to_p.x).normalized() * flank * minf(dist * 0.55, 5.0)
+	var spot := at + out
+	return spot if G.level.plan.walkable(G.level.plan.at(spot)) and G.level.plan.clear(spot, at) else at
+
+
+## A gunshot. Rats come to see, without a sound. Nothing else cares.
+func hear(pos: Vector3) -> void:
+	if kind == Kind.RAT and not active and not dying and global_position.distance_to(pos) < HEARING:
+		hunt = pos
+
+
 func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	# the countdown keeps running while it can't see you, so it spits the moment it does.
 	# it only squashes when you're in view.
@@ -336,7 +373,7 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	_face(flat.normalized())
 	if sees and shoot_cd <= 0.0:
 		shoot_cd = randf_range(1.6, 2.6)
-		_shoot(p, global_position + Vector3(0, 1.0, 0), 9.0)
+		_shoot(p, global_position + Vector3(0, STEM_H + 0.17, 0), 9.0)
 	velocity = Vector3(0, velocity.y - 20.0 * dt, 0)
 	move_and_slide()
 
@@ -478,11 +515,49 @@ func _los(p) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
+func _los_to(at: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.6, 0), at + Vector3(0, 0.6, 0), 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 func _wake() -> void:
 	active = true
 	if kind == Kind.RAT:
 		startle = STARTLE
 		G.play("squeak", global_position, 0.0, 1.3)
+		# the rest of the pack goes with it, one after another
+		var late := 0.0
+		for e in G.main.enemies:
+			if e != self and e.kind == Kind.RAT and not e.active and e.global_position.distance_to(global_position) < 7.0 and e._los_to(global_position):
+				late += 0.3
+				e.active = true
+				e.startle = STARTLE + late
+
+
+## A bullet or the bat landed on collision shape `idx`. Mushrooms only feel it in the stalk.
+func hit_shape(idx: int, d: float, dir: Vector3) -> void:
+	if kind == Kind.SHROOM and shape_owner_get_owner(shape_find_owner(idx)) != stem:
+		_cap_hit()
+	else:
+		take_damage(d, dir)
+
+
+## Shooting the cap just knocks the spores out of it, and annoys it.
+func _cap_hit() -> void:
+	active = true
+	shoot_cd = minf(shoot_cd, 0.3)
+	G.play("splat", global_position, -6.0, 1.5)
+	puff()
+
+
+func puff() -> void:
+	if puff_cd > 0.0:
+		return
+	puff_cd = 1.0
+	var c := CLOUD.new()
+	c.col = col
+	G.main.world.add_child(c)
+	c.global_position = global_position + Vector3(0, STEM_H, 0)
 
 
 func take_damage(d: float, dir: Vector3) -> void:
@@ -509,6 +584,8 @@ func die() -> void:
 	G.play("death", global_position, 0.0, randf_range(0.8, 1.2))
 	var center := global_position + Vector3(0, 0.6, 0)
 	G.main.spawn_burst(center, _fx_col(), 26, 7.0)
+	if kind == Kind.SHROOM:
+		puff()   # so drop it from a distance
 	var floor_pos := Vector3(global_position.x, 0.0, global_position.z)
 	var r := randf()
 	if kind == Kind.ROACH:

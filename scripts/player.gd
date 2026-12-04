@@ -217,7 +217,7 @@ func _update_huff(delta: float, blocked: bool) -> void:
 		G.fumes = maxf(0.0, G.fumes - 0.1 * delta)   # full bar clears in 10 s
 	if pressed_now("huff") and can_charge <= 0.0 and not blocked:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
-	G.trip = maxf(0.0, G.trip - 0.03 * delta)   # one shroom (0.35) lasts about 12 s
+	G.trip = maxf(0.0, G.trip - 0.012 * delta)   # one shroom (0.35) lasts about 30 s
 	if G.fumes >= 0.92:
 		blackout = minf(1.0, blackout + delta * 0.35)
 		take_damage(9.0 * delta, true)
@@ -306,7 +306,9 @@ func fire() -> void:
 	fire_cd = 0.34
 	shots += 1
 	shot_pos = cam.global_position
-	G.main.peace = false   # everything heard that
+	G.main.peace = false
+	for e in G.main.enemies:
+		e.hear(global_position)
 	recoil = 1.0
 	hammer_k = 1.0
 	cyl_rot += TAU / 6.0
@@ -349,7 +351,15 @@ func _bat_hit() -> void:
 			continue
 		var to: Vector3 = e.global_position + Vector3(0, 0.6, 0) - origin
 		if to.length() < 2.9 and to.normalized().dot(fwd) > 0.4:
-			e.take_damage(40.0 * (1.0 + G.fumes), fwd)
+			if e.kind == Enemy.Kind.SHROOM:
+				# same rule as bullets: you have to be swinging at the stalk
+				var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 3.2, 4)
+				var h := get_world_3d().direct_space_state.intersect_ray(q)
+				if h.is_empty() or h["collider"] != e:
+					continue
+				e.hit_shape(h["shape"], 40.0 * (1.0 + G.fumes), fwd)
+			else:
+				e.take_damage(40.0 * (1.0 + G.fumes), fwd)
 			hit_any = true
 	for b in get_tree().get_nodes_in_group("boss_weak"):
 		var tb: Vector3 = b.global_position - origin

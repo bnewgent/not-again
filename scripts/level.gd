@@ -4,7 +4,6 @@ class_name Level
 
 const S := 16.0      # boss arena is 3 x 3 of these
 const T := 0.5       # wall thickness
-const SIGHT := 3     # areas drawn ahead of and behind you
 const LAYOUT := preload("res://scripts/layout.gd")
 const SCREEN := preload("res://shaders/screen.gdshader")
 const SWIRL := preload("res://shaders/swirl.gdshader")
@@ -37,7 +36,7 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 		_build_cellar()
 		return
 	plan = LAYOUT.new()
-	if not plan.generate(rng, theme, mini(5 + floor_num, 11)):
+	if not plan.generate(rng, theme, floor_num):
 		push_error("no floor plan for seed %d" % seed_v)
 	_reserve(0, Rect2(-2.0, -6.8, 4.0, 11.8))   # you and the rat
 	_build_geometry()
@@ -53,14 +52,14 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_laundry(i)
 			"theater":
 				_decor_theater(i)
-		if i > 0 and plan.areas[i]["type"] != "hall" and floor_num > 1 and rng.randf() < 0.25:
+		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(i)
 	var d: Vector2i = plan.areas[last]["in"]
 	_make_exit_door(door, atan2(-d.x, -d.y))   # facing you as you come in
 	_spawn_contents()
 
 
-## Every hall has a corner in it, so you never see more than a few pieces ahead or behind.
+## Only draw the areas you could see into from the one you're in.
 func _hide_far() -> void:
 	var now := area_of(G.player.global_position)
 	if now < 0:
@@ -68,9 +67,10 @@ func _hide_far() -> void:
 	if now != shown:
 		shown = now
 		for i in parts.size():
-			parts[i].visible = absi(i - now) <= SIGHT
+			parts[i].visible = plan.visible_from[now].has(i)
 	for e in G.main.enemies:
-		e.visible = absi(area_of(e.global_position) - now) <= SIGHT
+		var a := area_of(e.global_position)
+		e.visible = a < 0 or plan.visible_from[now].has(a)
 
 
 func _process(delta: float) -> void:
@@ -282,7 +282,7 @@ func _fits(i: int, p: Vector3, radius: float, on_route := false) -> bool:
 	for x in range(floori(r.position.x), ceili(r.end.x)):
 		for y in range(floori(r.position.y), ceili(r.end.y)):
 			var c := Vector2i(x, y)
-			if plan.tile.get(c, -1) != i or (not on_route and plan.lane.has(c)):
+			if plan.tile.get(c, -1) != i or plan.isl.has(c) or (not on_route and plan.lane.has(c)):
 				return false
 	for b in blocked.get(i, []):
 		if (b as Rect2).intersects(r):
@@ -314,13 +314,25 @@ func _solid(p: Vector3, half: Vector2) -> void:
 				plan.nav.set_point_solid(Vector2i(x, y), true)
 
 
-## Any point on the floor of area i.
+## Any open point in area i, side rooms included.
 func _any(i: int, within = null) -> Vector3:
-	var rs: Array = plan.areas[i]["rects"]
-	var r: Rect2i = within if within != null else rs[rng.randi() % rs.size()]
-	for k in 20:
+	var rs: Array = plan.areas[i]["rects"] + plan.areas[i]["alcoves"]
+	var total := 0
+	for q in rs:
+		total += q.get_area()
+	for k in 30:
+		var r: Rect2i = rs[0]
+		if within != null:
+			r = within
+		else:
+			var pick := rng.randi() % total
+			for q in rs:
+				pick -= q.get_area()
+				if pick < 0:
+					r = q
+					break
 		var p := Vector3(rng.randf_range(r.position.x, r.end.x), 0, rng.randf_range(r.position.y, r.end.y))
-		if plan.tile.get(plan.at(p), -1) == i:
+		if plan.tile.get(plan.at(p), -1) == i and not plan.isl.has(plan.at(p)):
 			return p
 	return area_center(i)
 
@@ -563,16 +575,21 @@ func _door_frames() -> void:
 
 func _area_lights(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
+	if a["type"] == "door":
+		return
 	if a["type"] == "hall":
 		# not every stretch gets a bulb
 		var dark := false
 		for r in a["rects"]:
-			dark = not dark and rng.randf() < 0.15
+			dark = not dark and rng.randf() < 0.2
 			if not dark:
 				_lamp(i, Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5), 2.2, 10.0)
 		return
+	# fewer lamps than it needs, so big rooms always have corners you can't see into. side rooms get none
 	var r: Rect2i = a["main"]
-	var n := clampi(roundi(r.get_area() / (40.0 if a["type"] == "split" else 55.0)), 1, 3)
+	var n := clampi(roundi(r.get_area() / (70.0 if theme == "laundry" else 45.0 if a["type"] == "split" else 85.0)), 1, 5)
+	if a["type"] == "auditorium":
+		n = 2   # mostly lit by the screen
 	var taken := []
 	for k in n:
 		var best = null
@@ -591,7 +608,7 @@ func _area_lights(i: int) -> void:
 				best = p
 				bs = score
 		taken.append(best)
-		_lamp(i, best, 2.4, 13.0)
+		_lamp(i, best, 2.6, 14.0)
 
 
 func _lamp(i: int, at: Vector3, energy: float, reach: float) -> void:
@@ -635,13 +652,13 @@ func _lamp(i: int, at: Vector3, energy: float, reach: float) -> void:
 
 ## How much stuff an area gets, 1 being a big open room.
 func _size_k(i: int) -> float:
-	return plan.areas[i]["main"].get_area() / 180.0
+	return minf(plan.areas[i]["main"].get_area() / 180.0, 1.6)
 
 
 func _decor_basement(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	var h: float = a["h"]
-	var hall: bool = a["type"] == "hall"
+	var hall: bool = plan.is_link(i)
 	for w in _walls_of(i, 3.0):
 		if rng.randf() < 0.4:
 			for k in rng.randi_range(1, 2):
@@ -654,9 +671,15 @@ func _decor_basement(i: int) -> void:
 	for k in a["alcoves"]:
 		if rng.randf() < 0.5:
 			_crate(i, rng.randf_range(0.6, 0.8), k)
+	for q in plan.islands:
+		if q["area"] == i:
+			if q["kind"] == "shelf":
+				_shelf(q["rect"])
+			else:
+				_crate_pile(q["rect"])
 	if not hall:
 		var k := _size_k(i)
-		for n in roundi(rng.randf_range(1.0, 5.0) * k + 0.4):
+		for n in roundi(rng.randf_range(0.0, 3.0) * k):
 			_crate(i, rng.randf_range(0.9, 1.5), null)
 		if rng.randf() < k:
 			_workbench(i)
@@ -674,8 +697,117 @@ func _decor_basement(i: int) -> void:
 		_splat(_any(i))
 
 
+## A heap of crates, taller in the middle than you are.
+func _crate_pile(r: Rect2i) -> void:
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var xf := []
+	for x in range(r.position.x, r.end.x):
+		for y in range(r.position.y, r.end.y):
+			var h := 0.0
+			for k in rng.randi_range(1, 3):
+				var e := rng.randf_range(0.82, 0.98) - k * 0.08
+				var b := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)).scaled(Vector3.ONE * e)
+				xf.append(Transform3D(b, Vector3(x + 0.5, h + e * 0.5, y + 0.5)))
+				h += e
+			var sb := _collider(here, _shape_box(Vector3(1.0, h, 1.0)))
+			sb.position = Vector3(x + 0.5, h * 0.5, y + 0.5)
+	_multi(box, m["crate"], xf)
+
+
+## A long piece of furniture along the rect, local X running down its length.
+func _long(r: Rect2i, size: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	if r.size.y > r.size.x:
+		root.rotation.y = PI * 0.5
+	here.add_child(root)
+	_collider(root, _shape_box(size), Vector3(0, size.y * 0.5, 0))
+	return root
+
+
+## Steel shelving with a backboard, so you can't see through it.
+func _shelf(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y))
+	var root := _long(r, Vector3(l, 2.2, 0.9))
+	_box(Vector3(l, 2.15, 0.04), Vector3(0, 1.1, 0), m["wood"], false, root)
+	for e in [-1.0, 1.0]:
+		_box(Vector3(0.05, 2.2, 0.9), Vector3(e * (l * 0.5 - 0.03), 1.1, 0), m["metal"], false, root)
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var can := CylinderMesh.new()
+	can.top_radius = 0.1
+	can.bottom_radius = 0.1
+	can.height = 0.28
+	can.radial_segments = 10
+	var boxes := []
+	var cans := []
+	for y in [0.12, 0.8, 1.48]:
+		_box(Vector3(l - 0.06, 0.04, 0.86), Vector3(0, y, 0), m["metal"], false, root)
+		for side in [-1.0, 1.0]:
+			var x := -l * 0.5 + 0.3
+			while x < l * 0.5 - 0.3:
+				if rng.randf() < 0.45:
+					var e := rng.randf_range(0.25, 0.42)
+					boxes.append(root.transform * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)).scaled(Vector3(e, e, 0.32)), Vector3(x, y + 0.02 + e * 0.5, side * 0.24)))
+				elif rng.randf() < 0.6:
+					cans.append(root.transform * Transform3D(Basis(), Vector3(x, y + 0.16, side * 0.26)))
+				x += 0.44
+	_multi(box, m["crate"], boxes)
+	_multi(can, _paint_mat(), cans)
+
+
+## Concession counter. Low enough to shoot over, high enough to hide a rat.
+func _counter(r: Rect2i) -> void:
+	var l := maxi(r.size.x, r.size.y) - 0.1
+	var root := _long(r, Vector3(l, 1.12, 1.5))
+	_box(Vector3(l, 1.05, 1.4), Vector3(0, 0.52, 0), m["seat"], false, root)
+	_box(Vector3(l + 0.08, 0.08, 1.56), Vector3(0, 1.08, 0), m["wood"], false, root)
+	for k in rng.randi_range(1, 2):
+		var x := rng.randf_range(-0.35, 0.35) * l
+		_box(Vector3(0.62, 0.16, 0.55), Vector3(x, 1.2, 0), m["metal"], false, root)
+		_box(Vector3(0.54, 0.5, 0.48), Vector3(x, 1.53, 0), G.neon_mat(Color(0.55, 0.45, 0.2), Color(1.0, 0.8, 0.2), 0.12, 0.0, 1.0, 0.8, 0.3), false, root)
+		_box(Vector3(0.66, 0.16, 0.58), Vector3(x, 1.86, 0), m["seat"], false, root)
+
+
+## A painted backdrop on a wooden frame.
+func _flat(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y))
+	var h := rng.randf_range(2.4, 3.6)
+	var root := _long(r, Vector3(l, h, 0.3))
+	root.rotation.y += PI if rng.randf() < 0.5 else 0.0
+	var sky := Color.from_hsv(rng.randf_range(0.5, 0.75), 0.35, 0.3)
+	var hill := Color.from_hsv(rng.randf_range(0.15, 0.4), 0.4, 0.24)
+	_box(Vector3(l, h, 0.06), Vector3(0, h * 0.5, 0), G.neon_mat(sky, Color.from_hsv(rng.randf(), 0.8, 1.0), 0.6, 0.0), false, root)
+	var ink := G.neon_mat(hill, Color(0.3, 1.0, 0.5), 0.4, 0.0)
+	for k in 3:
+		var w := l * rng.randf_range(0.3, 0.5)
+		var hh := h * rng.randf_range(0.2, 0.45)
+		_box(Vector3(w, hh, 0.02), Vector3(rng.randf_range(-0.5, 0.5) * (l - w), hh * 0.5, -0.04), ink, false, root)
+	var sun := _sphere(0.3, 0.04, Vector3(rng.randf_range(-0.3, 0.3) * l, h * 0.78, -0.035), G.neon_mat(Color(0.6, 0.5, 0.25), Color(1.0, 0.6, 0.1), 0.2, 0.0), root)
+	sun.rotation.x = PI * 0.5
+	for x in [-l * 0.5 + 0.06, 0.0, l * 0.5 - 0.06]:
+		_box(Vector3(0.08, h, 0.06), Vector3(x, h * 0.5, 0.06), m["wood"], false, root)
+	for y in [0.06, h * 0.5, h - 0.06]:
+		_box(Vector3(l, 0.08, 0.05), Vector3(0, y, 0.07), m["wood"], false, root)
+
+
+## Two rows of machines back to back.
+func _washer_island(r: Rect2i, parts_out: Dictionary) -> void:
+	var l := maxi(r.size.x, r.size.y)
+	var along := Vector3(1, 0, 0) if r.size.x >= r.size.y else Vector3(0, 0, 1)
+	var out := Vector3(along.z, 0, along.x)
+	var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	var n := floori(l / WASH_W)
+	for side in [-1.0, 1.0]:
+		var row := []
+		for k in n:
+			row.append(mid + out * side * 0.41 + along * (k - (n - 1) * 0.5) * WASH_W)
+		_washer_row(-1, row, {"n": out * side, "along": along}, parts_out, n)
+
+
 func _crate(i: int, s: float, within) -> void:
-	var spot = _spot(i, s * 0.62, within != null, within)
+	var spot = _spot(i, s * 0.62, plan.is_link(i), within)   # niches are beside the route, side rooms can be on it
 	if spot == null:
 		return
 	_solid(spot, Vector2.ONE * s * 0.6)
@@ -704,10 +836,13 @@ func _decor_laundry(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	var parts := {"body": [], "ring": [], "glass": [], "panel": []}
 	for w in _walls_of(i, 2.0):
-		if a["type"] != "hall" and rng.randf() < 0.12 and w["len"] >= 3.0:
+		if not plan.is_link(i) and rng.randf() < 0.12 and w["len"] >= 3.0:
 			_lost_sign(w)
 		else:
 			_washers(i, w, parts)
+	for q in plan.islands:
+		if q["area"] == i:
+			_washer_island(q["rect"], parts)
 	var body := BoxMesh.new()
 	body.size = Vector3(0.9, 0.96, 0.78)
 	var ring := TorusMesh.new()
@@ -723,10 +858,10 @@ func _decor_laundry(i: int) -> void:
 	_multi(ring, m["chrome"], parts["ring"])
 	_multi(glass, m["glass"], parts["glass"])
 	_multi(panel, m["panel"], parts["panel"])
-	if a["type"] != "hall":
-		if rng.randf() < _size_k(i) + 0.2:
+	if not plan.is_link(i):
+		for k in roundi(_size_k(i) * (3.0 if a["type"] == "plaza" else 1.0)):
 			_folding_table(i)
-		for k in rng.randi_range(0, 2):
+		for k in roundi(_size_k(i) * 2.0):
 			_heap(i, null)
 	for k in a["alcoves"]:
 		if rng.randf() < 0.4:
@@ -743,7 +878,7 @@ func _decor_laundry(i: int) -> void:
 
 
 func _heap(i: int, within) -> void:
-	var spot = _spot(i, 0.7, within != null, within)
+	var spot = _spot(i, 0.7, plan.is_link(i), within)
 	if spot == null:
 		return
 	_clothes(spot, rng.randf_range(0.8, 1.1), null)
@@ -769,10 +904,12 @@ func _fits_wall(i: int, p: Vector3, along: Vector3) -> bool:
 	return _fits(i, p, 0.4) and _fits(i, p + along * 0.06, 0.4) and _fits(i, p - along * 0.06, 0.4)
 
 
-func _washer_row(i: int, group: Array, w: Dictionary, parts: Dictionary) -> void:
+func _washer_row(i: int, group: Array, w: Dictionary, parts: Dictionary, stacked := -1) -> void:
 	var b := Basis(Vector3.UP, atan2(w["n"].x, w["n"].z))   # local +Z looks into the room
 	var n := group.size()
 	var upper := n if rng.randf() < 0.5 else rng.randi_range(0, n)
+	if stacked >= 0:
+		upper = stacked
 	for row in 2:
 		var cnt := n if row == 0 else upper
 		if cnt == 0:
@@ -788,6 +925,8 @@ func _washer_row(i: int, group: Array, w: Dictionary, parts: Dictionary) -> void
 		holder.basis = b
 		here.add_child(holder)
 		_collider(holder, _shape_box(Vector3(cnt * WASH_W, 0.98, 0.8)))
+	if i < 0:
+		return   # an island: the plan already knows
 	for p in group:
 		_reserve(i, _rect_at(p, 0.4))
 		_solid(p, Vector2(0.46, 0.4) if w["along"].x > 0.5 else Vector2(0.4, 0.46))
@@ -883,7 +1022,13 @@ func _shape_box(size: Vector3) -> BoxShape3D:
 func _decor_theater(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	var h: float = a["h"]
-	if a["type"] == "open":
+	for q in plan.islands:
+		if q["area"] == i:
+			if q["kind"] == "flat":
+				_flat(q["rect"])
+			else:
+				_counter(q["rect"])
+	if a["type"] == "auditorium":
 		_auditorium(i)
 	elif a["type"] != "start" and a["type"] != "exit":
 		for w in _walls_of(i, 2.5):
@@ -896,7 +1041,7 @@ func _decor_theater(i: int) -> void:
 				var n := int(minf(w["len"], 5.0) / 0.3)
 				for k in n:
 					_cyl(0.13, 0.16, h, w["mid"] + w["along"] * (k - (n - 1) * 0.5) * 0.3 + w["n"] * 0.03 + Vector3(0, h * 0.5, 0), m["seat"], false, null, 8)
-	if a["type"] != "hall":
+	if not plan.is_link(i):
 		var pop := StandardMaterial3D.new()
 		pop.albedo_color = Color(0.95, 0.85, 0.5)
 		var bucket := G.neon_mat(Color(0.8, 0.1, 0.1), Color(1, 1, 1), 0.1, 0.0, 1.0, 0.1)
@@ -916,7 +1061,7 @@ func _decor_theater(i: int) -> void:
 
 ## Rows of seats facing a screen on the longest clear wall.
 func _auditorium(i: int) -> void:
-	var ws := _walls_of(i, 8.0)
+	var ws := _walls_of(i, 4.5)
 	if ws.is_empty():
 		return
 	ws.sort_custom(func(x, y): return x["len"] > y["len"])
@@ -924,17 +1069,17 @@ func _auditorium(i: int) -> void:
 	var n: Vector3 = w["n"]
 	var along: Vector3 = w["along"]
 	var b := Basis(Vector3.UP, atan2(n.x, n.z))   # local +Z points away from the screen
-	var wide := minf(10.0, w["len"] - 0.6)
+	var wide := minf(13.0, w["len"] - 0.6)
 	var q := QuadMesh.new()
 	q.size = Vector2(wide, wide * 0.46)
 	var sm := ShaderMaterial.new()
 	sm.shader = SCREEN
-	var scr := _mi(q, w["mid"] + n * 0.06 + Vector3(0, 3.9, 0), sm)
+	var scr := _mi(q, w["mid"] + n * 0.06 + Vector3(0, 1.6 + wide * 0.23, 0), sm)
 	scr.basis = b
 	var sl := OmniLight3D.new()
 	sl.light_color = Color(1.0, 0.2, 0.8)
-	sl.light_energy = 2.5
-	sl.omni_range = 12.0
+	sl.light_energy = 3.5
+	sl.omni_range = 17.0
 	sl.shadow_enabled = true
 	sl.position = w["mid"] + n * 2.5 + Vector3(0, 3.5, 0)
 	here.add_child(sl)
@@ -1090,16 +1235,19 @@ const MOTH_CHANCE := {"basement": 0.15, "laundry": 0.45, "theater": 0.25}
 func _spawn_contents() -> void:
 	for i in range(1, plan.areas.size() - 1):
 		var a: Dictionary = plan.areas[i]
+		if a["type"] == "door":
+			continue
 		if a["type"] == "hall":
 			_hall_enemies(i)
 			continue
 		_room_enemies(i)
-		var kinds := {"paint": 0.45, "shroom": 0.35, "ammo": 0.02}   # ammo basically never: go get your bullets back
-		for k in kinds.keys():
-			if rng.randf() < kinds[k]:
-				var ps = _spot(i, 0.4, true)
-				if ps != null:
-					G.main.spawn_pickup(k, ps)
+		for k in maxi(1, roundi(_size_k(i))):
+			var kinds := {"paint": 0.4, "shroom": 0.4, "ammo": 0.015}   # ammo basically never: go get your bullets back
+			for q in kinds.keys():
+				if rng.randf() < kinds[q]:
+					var ps = _spot(i, 0.4, true)
+					if ps != null:
+						G.main.spawn_pickup(q, ps)
 
 
 ## One waiting past a corner, or in a niche. Never a crowd: there's no room to dodge in here.
@@ -1119,26 +1267,47 @@ func _hall_enemies(i: int) -> void:
 		var before := Vector3(rs[k - 1].position.x + rs[k - 1].size.x * 0.5, 0, rs[k - 1].position.y + rs[k - 1].size.y * 0.5)
 		var p = _hidden(i, before, rs[k])
 		if p != null:
-			G.main.spawn_enemy(Enemy.Kind.RAT if rng.randf() < 0.8 else Enemy.Kind.SHROOM, p)
+			G.main.spawn_enemy(Enemy.Kind.RAT, p)
 			left -= 1
 
 
+## Packs of rats tucked out of sight, with mushrooms covering the open floor.
 func _room_enemies(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
-	var count := 1
-	if a["type"] != "closet":
-		count = mini(rng.randi_range(1, 2) + int(floor_num * 0.2) + (1 if a["main"].get_area() > 170 else 0), 4)
 	var r: Rect2i = plan.areas[i - 1]["rects"][-1]
 	var door := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 	door += Vector3(a["in"].x * r.size.x, 0, a["in"].y * r.size.y) * 0.5 - Vector3(a["in"].x, 0, a["in"].y) * 0.6
-	for k in count:
-		var p = _hidden(i, door, null)
-		if p == null:
+	var area := 0
+	for q in a["rects"] + a["alcoves"]:
+		area += q.get_area()
+	var left := clampi(roundi(area / 88.0 * (0.95 + 0.04 * floor_num) + rng.randf_range(-0.5, 0.8)), 1, 8)
+	if area > 100 and rng.randf() < MOTH_CHANCE[theme]:
+		var mp = _hidden(i, door, null)
+		if mp != null:
+			G.main.spawn_enemy(Enemy.Kind.MOTH, mp)   # never more than one to a room
+			left -= 1
+	for k in roundi(left * rng.randf_range(0.2, 0.4)):
+		var sp = _hidden(i, door, null)
+		if sp != null:
+			G.main.spawn_enemy(Enemy.Kind.SHROOM, sp)
+			left -= 1
+	while left > 0:
+		var within = null
+		if not a["alcoves"].is_empty() and rng.randf() < 0.45:
+			within = a["alcoves"][rng.randi() % a["alcoves"].size()]
+		var lair = _hidden(i, door, within)
+		var pack := mini(left, rng.randi_range(1, 2 if floor_num < 3 else 3))
+		left -= pack
+		if lair == null:
 			continue
-		var kind := Enemy.Kind.RAT if rng.randf() < 0.65 else Enemy.Kind.SHROOM
-		if k == 0 and a["type"] != "closet" and rng.randf() < MOTH_CHANCE[theme]:
-			kind = Enemy.Kind.MOTH   # never more than one to a room
-		G.main.spawn_enemy(kind, p)
+		G.main.spawn_enemy(Enemy.Kind.RAT, lair)
+		for k in pack - 1:
+			for tries in 12:
+				var p: Vector3 = lair + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
+				if _fits(i, p, 0.4, true):
+					_reserve(i, _rect_at(p, 0.4))
+					G.main.spawn_enemy(Enemy.Kind.RAT, p)
+					break
 
 
 ## A spot you can't see from `eye`: beside the doorway, behind a wall, past the corner.

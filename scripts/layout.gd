@@ -1,54 +1,87 @@
 extends RefCounted
-## Floor plan: one unbroken chain of rooms joined by twisting halls, on a 1 m tile grid.
+## Floor plan: one unbroken chain of rooms on a 1 m tile grid, joined by doorways or winding halls.
 ## No branches and no loops, so walking to the exit takes you through every room.
+## Each theme has its own mix of rooms and its own way of filling them.
 
-const HALL := 3             # hall width in tiles
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
-# [weight, min width, max width, min depth, max depth]
-const TYPES := {
-	"closet": [2.0, 5, 6, 5, 7],
-	"split": [3.5, 8, 11, 10, 14],     # walls jut in from alternate sides
-	"pillars": [2.0, 11, 14, 11, 14],  # thick floor-to-ceiling blocks
-	"open": [2.5, 11, 16, 11, 16],
+# halls: chance that two rooms are joined by a winding hall instead of a plain doorway
+# rooms: [weight, min width, max width, min depth, max depth, grows on later floors]
+const THEMES := {
+	"basement": {"halls": 0.45, "bends": [1, 2], "width": [3, 3], "rooms": {
+		"closet": [0.8, 5, 7, 5, 7, false],
+		"cellar": [3.0, 11, 16, 11, 16, true],      # broken walls and heaps of crates
+		"piers": [1.8, 12, 16, 12, 16, true],       # thick foundation blocks
+		"storage": [2.0, 10, 14, 12, 17, true],     # rows of shelving
+		"split": [1.0, 8, 11, 10, 14, false],       # walls jut in from alternate sides
+	}},
+	"laundry": {"halls": 0.2, "bends": [1, 1], "width": [3, 5], "rooms": {
+		"closet": [0.7, 6, 8, 5, 8, false],
+		"aisles": [4.0, 14, 20, 14, 20, true],      # islands of machines, like a supermarket
+		"plaza": [2.2, 15, 20, 13, 18, true],       # wide open, columns, side rooms
+	}},
+	"theater": {"halls": 0.5, "bends": [1, 3], "width": [3, 4], "rooms": {
+		"closet": [0.5, 5, 7, 6, 8, false],
+		"auditorium": [3.5, 16, 22, 17, 22, true],  # seats, screen, curtained bays
+		"lobby": [2.0, 14, 20, 11, 15, true],       # counters and columns
+		"backstage": [2.5, 13, 17, 13, 18, true],   # a mess of painted scenery
+	}},
 }
 
 var rng: RandomNumberGenerator
 var theme := ""
-var tile := {}              # Vector2i -> area index, for every walkable tile
+var floor_num := 1
+var tile := {}              # Vector2i -> area index, for every tile with floor
 var rect_id := {}           # Vector2i -> which rect carved it
 var rects := 0
-var areas: Array = []       # in walking order. see _area()
+var areas: Array = []       # in walking order: room, link, room, link, ... see _area()
+var islands: Array = []     # {area, rect, kind}: furniture you walk around
+var isl := {}               # tiles an island stands on
 var nav := AStarGrid2D.new()
 var path: Array[Vector2i] = []
-var lane := {}              # tiles near the route: furniture stays off these
+var lane := {}              # tiles near the route: loose furniture stays off these
 var walls: Array = []       # {area, mid, along, n, len, h}
 var lintels: Array = []     # {mid, along, len, y0, y1}
+var visible_from: Array = []  # per area, the set of areas you could see from inside it
 
 # where the next piece attaches: direction, first tile along it, low side tile, width
 var cd := Vector2i(0, -1)
 var cp := 0
 var cl := 0
-var cw := HALL
+var cw := 3
 
 
-func generate(p_rng: RandomNumberGenerator, p_theme: String, n_rooms: int) -> bool:
+func generate(p_rng: RandomNumberGenerator, p_theme: String, p_floor: int) -> bool:
 	rng = p_rng
 	theme = p_theme
+	floor_num = p_floor
+	var n_rooms := mini(5 + ceili(floor_num * 0.5), 9)
 	for attempt in 40:
-		if _try(n_rooms):
-			_alcoves()
-			for a in areas:
-				_carve(a)
-			_make_nav()
-			if not path.is_empty():
-				_make_walls()
-				return true
+		if not _try(n_rooms):
+			continue
+		for a in areas:
+			if a["type"] == "hall":
+				_niches(a)
+			elif not a["type"] in ["door", "start", "exit", "closet"]:
+				_side_rooms(a)
+		islands.clear()
+		isl.clear()
+		for a in areas:
+			_fill(a)
+		_make_nav()
+		if not path.is_empty():
+			_make_walls()
+			_make_sight()
+			return true
 	return false
 
 
 func _area(type: String, h: float) -> Dictionary:
-	return {"type": type, "rects": [], "alcoves": [], "h": h, "main": Rect2i(), "in": Vector2i.ZERO, "out": Vector2i.ZERO, "in_l": 0}
+	return {"id": areas.size(), "type": type, "rects": [], "alcoves": [], "h": h, "main": Rect2i(), "in": Vector2i.ZERO, "out": Vector2i.ZERO, "in_l": 0, "last_rect": 0}
+
+
+func is_link(i: int) -> bool:
+	return i % 2 == 1
 
 
 func _try(n_rooms: int) -> bool:
@@ -60,12 +93,13 @@ func _try(n_rooms: int) -> bool:
 	start["main"] = Rect2i(-5, -7, 10, 14)
 	_put(start, start["main"])
 	areas.append(start)
-	for tries in 250:
+	for tries in 400:
 		var made := (areas.size() - 1) / 2
 		if made > n_rooms:
 			return true
 		_leave_room(areas[-1])
-		if _hall() and _room("exit" if made == n_rooms else _pick(areas[-2]["type"])):
+		var hall: bool = made == 0 or rng.randf() < THEMES[theme]["halls"]
+		if _link(hall) and _room("exit" if made == n_rooms else _pick(areas[-2]["type"])):
 			continue
 		# boxed in. clear what got placed and try again, sometimes from further back
 		var keep := made * 2 + 1
@@ -85,32 +119,35 @@ func _undo(keep: int) -> void:
 
 
 func _pick(last: String) -> String:
+	var types: Dictionary = THEMES[theme]["rooms"]
 	var total := 0.0
-	for k in TYPES:
-		total += TYPES[k][0] if k != last else 0.0
+	for k in types:
+		total += types[k][0] if k != last else 0.0
 	var r := rng.randf() * total
-	for k in TYPES:
+	for k in types:
 		if k == last:
 			continue
-		r -= TYPES[k][0]
+		r -= types[k][0]
 		if r <= 0.0:
 			return k
-	return "open" if last != "open" else "split"
+	return types.keys()[1]
 
 
 func _height(type: String) -> float:
 	match theme:
 		"laundry":
 			if type == "hall":
-				return 2.8 if rng.randf() < 0.7 else 4.6
-			return 4.2 if type == "exit" else 3.8
+				return 2.8
+			return {"door": 2.6, "exit": 4.2, "aisles": 4.4, "plaza": 5.0}.get(type, 3.6)
 		"theater":
 			if type == "hall":
 				return [3.0, 6.0, 8.0][rng.randi() % 3]
-			return 4.2 if type in ["closet", "exit"] else 7.5
+			return {"door": 3.0, "exit": 4.2, "closet": 4.0, "lobby": 5.5, "auditorium": 9.0}.get(type, 7.0)
 	if type == "hall":
 		return [2.6, 2.9, 5.5][rng.randi() % 3]
-	return 4.5 if type in ["start", "exit"] else rng.randf_range(3.3, 5.0)
+	if type == "door":
+		return 2.4
+	return 4.5 if type in ["start", "exit"] else rng.randf_range(3.2, 4.6)
 
 
 # ---------------------------------------------------------------- placing pieces
@@ -136,15 +173,12 @@ func _free(r: Rect2i, join: int) -> bool:
 	return true
 
 
-func _put(a: Dictionary, r: Rect2i) -> void:
-	var idx := areas.find(a)
-	if idx < 0:
-		idx = areas.size()
+func _put(a: Dictionary, r: Rect2i, extra := false) -> void:
 	for x in range(r.position.x, r.end.x):
 		for y in range(r.position.y, r.end.y):
-			tile[Vector2i(x, y)] = idx
+			tile[Vector2i(x, y)] = a["id"]
 			rect_id[Vector2i(x, y)] = rects
-	a["rects"].append(r)
+	a["alcoves" if extra else "rects"].append(r)
 	a["last_rect"] = rects
 	rects += 1
 
@@ -158,11 +192,11 @@ func _leave_room(a: Dictionary) -> void:
 		out = Vector2i(d.y, d.x) * (1 if rng.randf() < 0.5 else -1)
 	a["out"] = out
 	cd = out
-	cw = HALL
-	if theme == "laundry" and rng.randf() < 0.4:
-		cw = 4   # room for a row of machines
+	var ws: Array = THEMES[theme]["width"]
+	cw = rng.randi_range(ws[0], ws[1])
 	var lo := r.position.y if out.x != 0 else r.position.x
 	var size := r.size.y if out.x != 0 else r.size.x
+	cw = mini(cw, size)
 	var slack := size - cw
 	var k := rng.randi_range(0, slack)
 	if out != d:
@@ -174,15 +208,18 @@ func _leave_room(a: Dictionary) -> void:
 	cp = (edge.x if out.x != 0 else edge.y) + _side(out)
 
 
-## 2 to 4 straights with a corner between each, so you never see through one.
-func _hall() -> bool:
-	var a := _area("hall", _height("hall"))
+## A plain doorway through a thick wall, or a hall with corners so you never see through it.
+func _link(hall: bool) -> bool:
+	var a := _area("hall" if hall else "door", _height("hall" if hall else "door"))
 	a["in"] = cd
-	var n := rng.randi_range(2, 4)
+	var bends: Array = THEMES[theme]["bends"]
+	if hall:
+		cw = mini(cw, 4)
+	var n := rng.randi_range(bends[0], bends[1]) + 1 if hall else 1
 	for i in n:
 		var ok := false
 		for k in 14:
-			var length := rng.randi_range(cw + 1, cw + 6)
+			var length := rng.randi_range(cw + 1, cw + (8 if theme == "theater" else 5)) if hall else 2
 			var r := _strip(cd, cp, length, cl, cw)
 			if not _free(r, rects - 1):
 				continue
@@ -208,10 +245,11 @@ func _hall() -> bool:
 
 
 func _room(type: String) -> bool:
-	var lim: Array = [1.0, 7, 8, 8, 9] if type == "exit" else TYPES[type]
+	var lim: Array = [1.0, 7, 8, 8, 9, false] if type == "exit" else THEMES[theme]["rooms"][type]
+	var grow := mini(floor_num - 1, 8) if lim[5] else 0
 	for k in 24:
-		var w := rng.randi_range(lim[1], lim[2])
-		var dep := rng.randi_range(lim[3], lim[4])
+		var w := maxi(cw, rng.randi_range(lim[1] + grow / 3, lim[2] + grow))
+		var dep := rng.randi_range(lim[3] + grow / 3, lim[4] + grow)
 		var l := cl - rng.randi_range(0, w - cw)
 		var r := _strip(cd, cp, dep, l, w)
 		if not _free(r, rects - 1):
@@ -227,64 +265,257 @@ func _room(type: String) -> bool:
 
 
 ## Shallow niches off the halls. Something might be standing in one.
-func _alcoves() -> void:
-	for a in areas:
-		if a["type"] != "hall":
+func _niches(a: Dictionary) -> void:
+	for r in a["rects"]:
+		if rng.randf() < 0.4:
+			var b := _bump(r, 2, 3, 2, 3)
+			if _free(b, rect_id[r.position]):
+				_put(a, b, true)
+
+
+## Recesses that break up a room's outline, and little side rooms with a narrow mouth.
+func _side_rooms(a: Dictionary) -> void:
+	var r: Rect2i = a["main"]
+	var id: int = rect_id[r.position]
+	var want := clampi(roundi(r.get_area() / 75.0), 1, 5)
+	for k in 18:
+		if want <= 0:
+			return
+		if rng.randf() < 0.5:
+			var b := _bump(r, 4, 8, 3, 6)
+			if _free(b, id):
+				_put(a, b, true)
+				want -= 1
 			continue
-		for i in a["rects"].size():
-			if rng.randf() > 0.4:
-				continue
-			var r: Rect2i = a["rects"][i]
-			var along_x := r.size.x > r.size.y
-			var d := (Vector2i(0, 1) if along_x else Vector2i(1, 0)) * (1 if rng.randf() < 0.5 else -1)
-			var lo := r.position.x if along_x else r.position.y
-			var length := r.size.x if along_x else r.size.y
-			var w := rng.randi_range(2, 3)
-			var edge := r.position if _side(d) < 0 else r.end - Vector2i.ONE
-			var p := (edge.y if along_x else edge.x) + _side(d)
-			var n := _strip(d, p, rng.randi_range(2, 3), lo + rng.randi_range(0, length - w), w)
-			if _free(n, rect_id[r.position]):
-				_put(a, n)
-				a["rects"].pop_back()
-				a["alcoves"].append(n)
+		var neck := _bump(r, 2, 2, 1, 1)
+		if not _free(neck, id):
+			continue
+		var d := Vector2i.ZERO
+		for q in DIRS:
+			if r.has_point(neck.position - q):
+				d = q
+		var w := rng.randi_range(4, 6)
+		var lat := neck.position.y if d.x != 0 else neck.position.x
+		var p := (neck.position.x if d.x != 0 else neck.position.y) + _side(d)
+		var room := _strip(d, p, rng.randi_range(3, 5), lat - rng.randi_range(0, w - 2), w)
+		_put(a, neck, true)
+		if _free(room, rects - 1):
+			_put(a, room, true)
+			want -= 1
+		else:
+			a["alcoves"].pop_back()
+			rects -= 1
+			a["last_rect"] = id
+			for x in range(neck.position.x, neck.end.x):
+				for y in range(neck.position.y, neck.end.y):
+					tile.erase(Vector2i(x, y))
+					rect_id.erase(Vector2i(x, y))
 
 
+## A rect w0-w1 wide and d0-d1 deep, stuck on the outside of a random side of r.
+func _bump(r: Rect2i, w0: int, w1: int, d0: int, d1: int) -> Rect2i:
+	var d: Vector2i = DIRS[rng.randi() % 4]
+	var size := r.size.y if d.x != 0 else r.size.x
+	var w := mini(rng.randi_range(w0, w1), size)
+	var lo := (r.position.y if d.x != 0 else r.position.x) + rng.randi_range(0, size - w)
+	var edge := r.position if _side(d) < 0 else r.end - Vector2i.ONE
+	return _strip(d, (edge.x if d.x != 0 else edge.y) + _side(d), rng.randi_range(d0, d1), lo, w)
+
+
+# ---------------------------------------------------------------- filling rooms
+
+## Is there open floor under r and for `gap` tiles around it? Two tiles all round means you can
+## always get past, so nothing placed this way can seal a room.
+func _open(a: Dictionary, r: Rect2i, gap := 2) -> bool:
+	var g := r.grow(gap)
+	for x in range(g.position.x, g.end.x):
+		for y in range(g.position.y, g.end.y):
+			var c := Vector2i(x, y)
+			if tile.get(c, -1) != a["id"] or isl.has(c):
+				return false
+	return true
+
+
+## Solid, floor to ceiling.
 func _block(r: Rect2i) -> void:
 	for x in range(r.position.x, r.end.x):
 		for y in range(r.position.y, r.end.y):
 			tile.erase(Vector2i(x, y))
 
 
-## Floor-to-ceiling walls inside a room.
-func _carve(a: Dictionary) -> void:
+func _island(a: Dictionary, r: Rect2i, kind: String) -> void:
+	islands.append({"area": a["id"], "rect": r, "kind": kind})
+	for x in range(r.position.x, r.end.x):
+		for y in range(r.position.y, r.end.y):
+			isl[Vector2i(x, y)] = true
+
+
+func _somewhere(a: Dictionary, size: Vector2i) -> Rect2i:
+	var r: Rect2i = a["main"]
+	var room := (r.size - size).max(Vector2i.ONE)
+	return Rect2i(r.position + Vector2i(rng.randi() % room.x, rng.randi() % room.y), size)
+
+
+func _turned(x: int, y: int) -> Vector2i:
+	return Vector2i(x, y) if rng.randf() < 0.5 else Vector2i(y, x)
+
+
+func _scatter(a: Dictionary, tries: int, kind: String, s0: Vector2i, s1: Vector2i) -> void:
+	for k in tries:
+		var r := _somewhere(a, _turned(rng.randi_range(s0.x, s1.x), rng.randi_range(s0.y, s1.y)))
+		if _open(a, r):
+			if kind == "wall":
+				_block(r)
+			else:
+				_island(a, r, kind)
+
+
+## Wall stubs, some of them L shaped.
+func _ruins(a: Dictionary, tries: int) -> void:
+	for k in tries:
+		var s := rng.randi_range(3, 5)
+		var r := _somewhere(a, Vector2i(s, s))
+		if not _open(a, r):
+			continue
+		var h := Rect2i(r.position + Vector2i(0, rng.randi_range(0, 1) * (s - 1)), Vector2i(s, 1))
+		var v := Rect2i(r.position + Vector2i(rng.randi_range(0, 1) * (s - 1), 0), Vector2i(1, s))
+		var kind := rng.randi() % 3
+		if kind != 1:
+			_block(h)
+		if kind != 0:
+			_block(v)
+
+
+## Walls sticking out from the sides, making bays you can't see into until you're level with them.
+func _bays(a: Dictionary, tries: int) -> void:
+	var r: Rect2i = a["main"]
+	for k in tries:
+		var d: Vector2i = DIRS[rng.randi() % 4]
+		var size := r.size.y if d.x != 0 else r.size.x
+		var edge := r.position if _side(d) > 0 else r.end - Vector2i.ONE
+		var p := edge.x if d.x != 0 else edge.y
+		var lat := (r.position.y if d.x != 0 else r.position.x) + rng.randi_range(2, size - 3)
+		var j := _strip(d, p, rng.randi_range(3, 4), lat, 1)
+		# the strip, the floor beside and beyond it, and solid wall behind it
+		if _open(a, _strip(d, p, 6, lat - 2, 5), 0):
+			var back := true
+			for q in range(-2, 3):
+				var c := Vector2i(p - _side(d), lat + q) if d.x != 0 else Vector2i(lat + q, p - _side(d))
+				back = back and not tile.has(c)
+			if back:
+				_block(j)
+
+
+## Straight rows of furniture with gaps to cut through, `thick` deep, `pitch` apart.
+func _rows(a: Dictionary, kind: String, thick: int, pitch: int, l0: int, l1: int) -> void:
+	var r: Rect2i = a["main"]
+	var across := rng.randf() < 0.5
+	var lines := r.size.y if across else r.size.x
+	var length := r.size.x if across else r.size.y
+	var y := 2 + rng.randi_range(0, 1)
+	while y + thick <= lines - 2:
+		var x := 2 + rng.randi_range(0, 2)
+		while x < length - 4:
+			var n := mini(rng.randi_range(l0, l1), length - 2 - x)
+			var q := Rect2i(x, y, n, thick) if across else Rect2i(y, x, thick, n)
+			q.position += r.position
+			if n >= 2 and rng.randf() < 0.88 and _open(a, q):
+				_island(a, q, kind)
+			x += n + rng.randi_range(2, 3)
+		y += pitch
+
+
+func _fill(a: Dictionary) -> void:
+	var r: Rect2i = a["main"]
+	var big := r.get_area()
+	match a["type"]:
+		"split":
+			_zigzag(a)
+		"cellar":
+			_ruins(a, big / 12)
+			_scatter(a, big / 8, "crates", Vector2i(2, 2), Vector2i(2, 4))
+		"piers":
+			_scatter(a, big / 4, "wall", Vector2i(2, 2), Vector2i(3, 3))
+			_scatter(a, 6, "crates", Vector2i(1, 2), Vector2i(2, 2))
+		"storage":
+			_rows(a, "shelf", 1, 4, 3, 5)
+		"aisles":
+			_rows(a, "washers", 2, 5, 4, 8)
+		"plaza":
+			_bays(a, 5)
+			_scatter(a, big / 30, "wall", Vector2i(2, 2), Vector2i(2, 2))
+			_scatter(a, big / 20, "washers", Vector2i(2, 3), Vector2i(2, 5))
+		"auditorium":
+			_bays(a, 14)
+		"lobby":
+			_scatter(a, big / 16, "counter", Vector2i(2, 4), Vector2i(2, 6))
+			_scatter(a, big / 12, "wall", Vector2i(1, 1), Vector2i(2, 2))
+		"backstage":
+			_scatter(a, big / 3, "flat", Vector2i(1, 3), Vector2i(1, 5))
+
+
+func _zigzag(a: Dictionary) -> void:
 	var r: Rect2i = a["main"]
 	var d: Vector2i = a["in"]
-	if a["type"] == "split":
-		var w := r.size.y if d.x != 0 else r.size.x
-		var dep := r.size.x if d.x != 0 else r.size.y
-		var lat := r.position.y if d.x != 0 else r.position.x
-		var first := r.position if _side(d) > 0 else r.end - Vector2i.ONE
-		var p0 := first.x if d.x != 0 else first.y
-		var gap_low: bool = a["in_l"] + cw * 0.5 > w * 0.5   # opposite where you come in
-		var k := 3
-		while k <= dep - 4:
-			var gap := 3 if rng.randf() < 0.75 else 2
-			_block(_strip(d, p0 + _side(d) * k, 1, lat + (gap if gap_low else 0), w - gap))
-			gap_low = not gap_low
-			k += rng.randi_range(4, 5)
-	elif a["type"] == "pillars":
-		var x := 3
-		while x + 2 <= r.size.x - 2:
-			var y := 3
-			while y + 2 <= r.size.y - 2:
-				if rng.randf() < 0.85:
-					var s := Vector2i(rng.randi_range(1, 3), rng.randi_range(2, 3))
-					if rng.randf() < 0.35:   # some run long, so the aisles aren't a neat grid
-						s = Vector2i(3, 1) if rng.randf() < 0.5 else Vector2i(1, 3)
-					s = s.min(r.size - Vector2i(x, y) - Vector2i(2, 2))
-					_block(Rect2i(r.position + Vector2i(x, y), s))
-				y += 5
-			x += 5
+	var w := r.size.y if d.x != 0 else r.size.x
+	var dep := r.size.x if d.x != 0 else r.size.y
+	var lat := r.position.y if d.x != 0 else r.position.x
+	var first := r.position if _side(d) > 0 else r.end - Vector2i.ONE
+	var p0 := first.x if d.x != 0 else first.y
+	var gap_low: bool = a["in_l"] + 1.5 > w * 0.5   # opposite where you come in
+	var k := 3
+	while k <= dep - 4:
+		_block(_strip(d, p0 + _side(d) * k, 1, lat + (3 if gap_low else 0), w - 3))
+		gap_low = not gap_low
+		k += rng.randi_range(4, 5)
+
+
+# ---------------------------------------------------------------- what you can see from where
+
+## Points across one end of link k.
+func _mouth(k: int, far: bool) -> Array:
+	var a: Dictionary = areas[k]
+	var r: Rect2i = a["rects"][-1 if far else 0]
+	var d: Vector2i = a["out"] if far else -a["in"]
+	var out := []
+	var w := r.size.y if d.x != 0 else r.size.x
+	for i in w * 2:
+		var lat := (r.position.y if d.x != 0 else r.position.x) + 0.25 + i * 0.5
+		var e := (r.position.x if d.x != 0 else r.position.y) + (0.05 if _side(d) < 0 else (r.size.x if d.x != 0 else r.size.y) - 0.05)
+		out.append(Vector2(e, lat) if d.x != 0 else Vector2(lat, e))
+	return out
+
+
+func _line(p: Vector2, q: Vector2) -> bool:
+	var n := maxi(1, ceili(p.distance_to(q) / 0.4))
+	for i in n + 1:
+		var c := p.lerp(q, float(i) / n)
+		if not tile.has(Vector2i(floori(c.x), floori(c.y))):
+			return false
+	return true
+
+
+## Any view from area i to a later area j goes in through i's first link and out through the one before j.
+func _sees(i: int, j: int) -> bool:
+	var from := _mouth(i, true) if is_link(i) else _mouth(i + 1, false)
+	var to := _mouth(j, false) if is_link(j) else _mouth(j - 1, true)
+	for p in from:
+		for q in to:
+			if _line(p, q):
+				return true
+	return false
+
+
+func _make_sight() -> void:
+	visible_from.clear()
+	for i in areas.size():
+		visible_from.append({i: true})
+	for i in areas.size():
+		for j in range(i + 1, areas.size()):
+			if j > i + 2 and not _sees(i, j):
+				break
+			visible_from[i][j] = true
+			visible_from[j][i] = true
 
 
 # ---------------------------------------------------------------- walking it
@@ -302,7 +533,7 @@ func _make_nav() -> void:
 	nav.update()
 	nav.fill_solid_region(box, true)
 	for c in tile:
-		nav.set_point_solid(c, false)
+		nav.set_point_solid(c, isl.has(c))
 	path.assign(nav.get_id_path(Vector2i(0, 3), exit_front()))
 	for c in path:
 		for x in [-1, 0, 1]:
@@ -331,7 +562,7 @@ func walkable(c: Vector2i) -> bool:
 	return tile.has(c) and not nav.is_point_solid(c)
 
 
-## Can something `r` meters wide each side go straight from a to b? Furniture counts unless walls_only.
+## Can something `r` meters wide each side go straight from a to b? Loose furniture counts unless walls_only.
 func clear(a: Vector3, b: Vector3, r := 0.3, walls_only := false) -> bool:
 	var to := Vector3(b.x - a.x, 0, b.z - a.z)
 	var n := maxi(1, ceili(to.length() / 0.3))
@@ -340,7 +571,7 @@ func clear(a: Vector3, b: Vector3, r := 0.3, walls_only := false) -> bool:
 		var p := a + to * (float(i) / n)
 		for q in [p + side, p - side]:
 			var c := at(q)
-			if not (tile.has(c) if walls_only else walkable(c)):
+			if not (tile.has(c) and not isl.has(c) if walls_only else walkable(c)):
 				return false
 	return true
 
@@ -353,6 +584,10 @@ func step_toward(a: Vector3, b: Vector3) -> Vector3:
 	var cb := at(b)
 	if not nav.region.has_point(ca) or not nav.region.has_point(cb):
 		return b
+	if nav.is_point_solid(ca):   # shoved up against something: step off it first
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			if walkable(ca + d):
+				return pos(ca + d)
 	var ids := nav.get_id_path(ca, cb, true)
 	if ids.size() < 2:
 		return b
