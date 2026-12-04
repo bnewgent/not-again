@@ -98,6 +98,8 @@ static func build_all() -> Dictionary:
 	d["ric"] = wav(add_noise(tone(0.3, 2600, 1700, 0, 12, 0.3), r, 0.3, 60, 0.7))
 	# brass settling on concrete: how you find a lost bullet
 	d["tink"] = wav(concat([tone(0.07, 3400, 3300, 0, 45, 0.25), tone(0.14, 4100, 4050, 0, 30, 0.14)]))
+	d["flutter"] = wav(_flutter())
+	d["fizzle"] = wav(_fizzle())
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
 	return d
 
@@ -186,6 +188,32 @@ static func _portal() -> PackedFloat32Array:
 		for k in range(1, 5):
 			x += sin(ph * TAU * k + sin(t * 9.0 * k)) / k
 		s[i] = x * sin(PI * t / dur) * 0.3
+	return s
+
+
+## Big soft wings. Own noise source so the other sounds stay exactly as they were.
+static func _flutter() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	var dur := 0.7
+	var s := buf(dur)
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.12
+		s[i] = lp * pow(absf(sin(t * PI * 11.0)), 3.0) * sin(PI * t / dur) * 1.3
+	return s
+
+
+## A bulb giving up.
+static func _fizzle() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 6
+	var s := tone(0.35, 120, 60, 2, 9, 0.2)
+	for i in s.size():
+		var t := float(i) / RATE
+		if r.randf() < 0.05 * exp(-t * 6.0):
+			s[i] += r.randf_range(-0.6, 0.6)
 	return s
 
 

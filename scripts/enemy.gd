@@ -1,10 +1,11 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats and spore shrooms.
+## Glitch rats, spore shrooms and dust moths.
 
-enum Kind { RAT, SHROOM }
+enum Kind { RAT, SHROOM, MOTH }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
+const WING := preload("res://shaders/moth_wing.gdshader")
 
 var kind: int = Kind.RAT
 var hp := 30.0
@@ -24,6 +25,20 @@ var seed_v := 0.0
 var squeak_t := 0.0
 var dying := false
 
+# dust moth
+const MOTH_SPEED := 2.8
+const MOTH_SWOOP := 5.2      # still under Player.WALK
+const MOTH_EAT := 4.0        # seconds on a lamp before it goes out
+const MOTH_WINDUP := 0.7
+var wings: Array = []        # [pivot, side, phase]
+var home := Vector2i.ZERO
+var lamp = null
+var moth_state := "seek"     # seek, cling, dark, windup, swoop
+var moth_t := 0.0
+var shots_seen := 0
+var swoop_to := Vector3.ZERO
+var bit := false
+
 
 func _ready() -> void:
 	seed_v = randf() * 100.0
@@ -42,6 +57,13 @@ func _ready() -> void:
 			_build_shroom()
 			hp = 60.0 * mult
 			collision_mask = 1
+		Kind.MOTH:
+			_build_moth()
+			hp = 60.0 * mult
+			collision_mask = 1
+			position.y = 2.0
+			home = G.level.cell_of(position)
+			shots_seen = G.player.shots
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -144,6 +166,59 @@ func _build_shroom() -> void:
 	_shape(sh, Vector3(0, 0.65, 0))
 
 
+func _wing_mesh(pts: Array, center: Vector2) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	for i in pts.size():
+		for q in [center, pts[i], pts[(i + 1) % pts.size()]]:
+			st.set_uv(q)
+			st.add_vertex(Vector3(q.x, 0, q.y))
+	return st.commit()
+
+
+func _build_moth() -> void:
+	col = Color(1.0, 0.45, 0.1)
+	var fur := _glitch_mat(Color(0.65, 0.25, 1.0), 1.0, Color(0.34, 0.31, 0.27))
+	var dark := _glitch_mat(Color(1.0, 0.5, 0.1), 1.0, Color(0.2, 0.17, 0.14))
+	var body := _part(_sph(0.13, 0.26), fur, Vector3(0, 0, -0.12))
+	body.scale = Vector3(1.1, 1.0, 1.3)
+	for i in 4:   # tapering, banded abdomen
+		var r := 0.125 - i * 0.02
+		_part(_sph(r, r * 2.0), dark if i % 2 == 0 else fur, Vector3(0, -0.01 - i * 0.012, 0.08 + i * 0.115))
+	_part(_sph(0.085, 0.17), fur, Vector3(0, 0.0, -0.33))
+	var eye := _glitch_mat(Color(1.0, 0.08, 0.05), 2.2, Color(0.05, 0.03, 0.03))
+	for sx in [-1.0, 1.0]:
+		_part(_sph(0.045, 0.09), eye, Vector3(sx * 0.065, 0.02, -0.37))
+		# feathered antennae
+		_part(_box(Vector3(0.014, 0.014, 0.34)), dark, Vector3(sx * 0.12, 0.07, -0.53), Vector3(0.25, -sx * 0.45, 0))
+		for k in 4:
+			_part(_box(Vector3(0.11 - k * 0.018, 0.008, 0.016)), dark, Vector3(sx * (0.075 + k * 0.032), 0.04 + k * 0.02, -0.44 - k * 0.065), Vector3(0, -sx * 0.45, 0))
+		for k in 3:
+			_part(_box(Vector3(0.2, 0.014, 0.014)), dark, Vector3(sx * 0.15, -0.12, -0.2 + k * 0.1), Vector3(0, 0, -sx * 0.7))
+	var fore := _wing_mesh([Vector2(0, -0.14), Vector2(0.4, -0.46), Vector2(0.85, -0.66), Vector2(1.2, -0.68), Vector2(1.28, -0.5), Vector2(1.16, -0.33), Vector2(1.15, -0.12), Vector2(0.98, -0.06), Vector2(0.9, 0.1), Vector2(0.68, 0.08), Vector2(0.45, 0.17), Vector2(0, 0.12)], Vector2(0.55, -0.2))
+	var hind := _wing_mesh([Vector2(0, -0.02), Vector2(0.45, 0.0), Vector2(0.82, 0.12), Vector2(0.92, 0.34), Vector2(0.8, 0.46), Vector2(0.76, 0.64), Vector2(0.58, 0.66), Vector2(0.46, 0.8), Vector2(0.28, 0.68), Vector2(0.06, 0.4)], Vector2(0.42, 0.34))
+	for side in [1.0, -1.0]:
+		for w in [[fore, Vector2(0.8, -0.32), 0.2, 0.0, 0.02], [hind, Vector2(0.52, 0.36), 0.16, 0.5, 0.0]]:
+			var pivot := Node3D.new()
+			pivot.position = Vector3(side * 0.06, 0.05 + w[4], -0.05)
+			model.add_child(pivot)
+			var mat := ShaderMaterial.new()
+			mat.shader = WING
+			mat.set_shader_parameter("eye", w[1])
+			mat.set_shader_parameter("eye_r", w[2])
+			var mi := MeshInstance3D.new()
+			mi.mesh = w[0]
+			mi.material_override = mat
+			mi.scale.x = side
+			pivot.add_child(mi)
+			geo.append(mi)
+			wings.append([pivot, side, w[3]])
+	var sh := SphereShape3D.new()
+	sh.radius = 0.5
+	_shape(sh, Vector3.ZERO)
+
+
 func _black() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0, 0, 0)
@@ -179,6 +254,8 @@ func _physics_process(delta: float) -> void:
 			_ai_rat(delta, dt, ts, p, dist, to_p)
 		Kind.SHROOM:
 			_ai_shroom(dt, p, dist, flat)
+		Kind.MOTH:
+			_ai_moth(dt, ts, p, flat)
 	if global_position.y < -30.0:
 		G.main.enemies.erase(self)
 		queue_free()
@@ -232,6 +309,123 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	move_and_slide()
 
 
+## Goes for the lamps in its room and puts them out one by one. Once it's dark,
+## the only light left is your muzzle flash.
+func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
+	moth_t += dt
+	var flap := 9.0
+	var spread := 0.55
+	var pitch := 0.0
+	var target := global_position
+	var spd := MOTH_SPEED
+	var flutter := 1.0
+	match moth_state:
+		"seek":
+			if lamp == null or not lamp["lit"]:
+				lamp = _nearest_lamp()
+			if lamp == null:
+				_moth_to("dark")
+			else:
+				target = _perch()
+				if global_position.distance_to(target) < 0.35:
+					_moth_to("cling")
+				elif global_position.distance_to(target) < 1.5:
+					flutter = 0.0
+		"cling":
+			# flat against the lamp, back to you, eye spots staring. this is the time to shoot it
+			target = _perch()
+			spd = 1.5
+			flutter = 0.0
+			flap = 1.5
+			spread = 0.12
+			pitch = PI * 0.5
+			if not active:
+				moth_t = 0.0
+			elif moth_t > 0.3:
+				G.level.dim_lamp(lamp, lerpf(1.0, 0.4, moth_t / MOTH_EAT) * (0.5 if randf() < 0.25 else 1.0))
+			if moth_t > MOTH_EAT:
+				G.level.kill_lamp(lamp)
+				G.play("fizzle", global_position, -2.0)
+				G.main.spawn_burst(global_position, Color(0.45, 0.42, 0.36), 10, 2.0)
+				lamp = null
+				shots_seen = p.shots
+				_moth_to("seek")
+		"dark":
+			# slow circles near the ceiling until you give yourself away
+			var c: Vector3 = G.level.cell_pos(home)
+			target = c + Vector3(cos(t * 0.5 + seed_v) * 3.5, 2.6, sin(t * 0.5 + seed_v) * 3.5)
+			if p.shots != shots_seen:
+				shots_seen = p.shots
+				if global_position.distance_to(p.shot_pos) < 16.0 and _los(p):
+					swoop_to = p.shot_pos - Vector3(0, 0.3, 0)
+					G.play("flutter", global_position, 0.0, 1.2)
+					_moth_to("windup")
+		"windup":
+			flap = 26.0
+			spread = 0.9
+			pitch = 0.5
+			flutter = 0.0
+			flat = swoop_to - global_position
+			if moth_t > MOTH_WINDUP:
+				bit = false
+				_moth_to("swoop")
+		"swoop":
+			# flies at where the flash was, not at you. so move
+			target = swoop_to
+			spd = MOTH_SWOOP
+			flap = 16.0
+			flutter = 0.0
+			if not bit and global_position.distance_to(p.global_position + Vector3(0, 1.1, 0)) < 1.2:
+				bit = true
+				p.take_damage(12.0)
+				_moth_to("dark")
+			elif global_position.distance_to(swoop_to) < 0.4 or moth_t > 4.0:
+				_moth_to("dark")
+	if moth_state != "swoop" and G.level.cell_of(global_position) != home:
+		target = G.level.next_waypoint(global_position, G.level.cell_pos(home))
+		target.y = 1.8   # back under the door frame
+	squeak_t -= dt
+	if squeak_t <= 0.0 and moth_state != "cling":
+		squeak_t = randf_range(1.6, 2.6)
+		G.play("flutter", global_position, -8.0, randf_range(0.85, 1.05))
+	var to := target - global_position
+	var want := to.limit_length(1.0) * spd
+	want += Vector3(sin(t * 3.1 + seed_v), sin(t * 4.7) * 0.8, cos(t * 2.6 + seed_v)) * flutter
+	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
+	velocity = want * ts + knock
+	move_and_slide()
+	if moth_state == "cling":
+		_face(-flat.normalized())
+	elif moth_state == "windup":
+		_face(Vector3(flat.x, 0, flat.z).normalized())
+	else:
+		_face(Vector3(to.x, 0, to.z).normalized())
+	model.rotation.x = lerp_angle(model.rotation.x, pitch, minf(1.0, dt * 5.0))
+	for w in wings:
+		w[0].rotation.z = w[1] * (0.12 + sin(t * flap - w[2]) * spread)
+
+
+func _moth_to(s: String) -> void:
+	moth_state = s
+	moth_t = 0.0
+
+
+## Just behind the lamp as you see it, so the light falls on its wings.
+func _perch() -> Vector3:
+	var l: Vector3 = lamp["light"].global_position
+	var away: Vector3 = l - G.player.global_position
+	away.y = 0.0
+	return l + away.normalized() * 0.5 + Vector3(0, -0.3, 0)
+
+
+func _nearest_lamp():
+	var best = null
+	for l in G.level.lit_lamps(home):
+		if best == null or global_position.distance_to(l["light"].global_position) < global_position.distance_to(best["light"].global_position):
+			best = l
+	return best
+
+
 func _shoot(p, from: Vector3, spd: float) -> void:
 	var s := Spore.new()
 	G.main.world.add_child(s)
@@ -275,6 +469,8 @@ func take_damage(d: float, dir: Vector3) -> void:
 
 func die() -> void:
 	dying = true
+	if lamp != null and lamp["lit"]:
+		G.level.dim_lamp(lamp, 1.0)   # saved it
 	G.kills += 1
 	G.main.enemies.erase(self)
 	G.play("death", global_position, 0.0, randf_range(0.8, 1.2))

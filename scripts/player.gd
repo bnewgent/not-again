@@ -60,6 +60,8 @@ var load_from := Transform3D()
 var hammer_k := 0.0
 var lhand_k := 0.0
 var flash_t := 0.0
+var shots := 0                 # total fired and where from: moths come to the muzzle flash
+var shot_pos := Vector3.ZERO
 var mouse_delta := Vector2.ZERO
 var safe_pos := Vector3.ZERO
 var safe_t := 0.0
@@ -302,6 +304,8 @@ func fire() -> void:
 		return
 	chamber -= 1
 	fire_cd = 0.34
+	shots += 1
+	shot_pos = cam.global_position
 	G.main.peace = false   # everything heard that
 	recoil = 1.0
 	hammer_k = 1.0

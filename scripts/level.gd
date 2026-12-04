@@ -23,6 +23,7 @@ var m := {}
 var blocked := {}
 var path_cache := {}
 var flicker_lights: Array = []
+var lamps := {}        # cell -> [{light, glow, lit}], what dust moths go for
 var t := 0.0
 
 
@@ -60,6 +61,33 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
 		light.light_energy = base * (0.15 if rng.randf() < 0.04 else 1.0)
+
+
+func lit_lamps(c: Vector2i) -> Array:
+	return lamps.get(c, []).filter(func(l): return l["lit"])
+
+
+func _add_lamp(c: Vector2i, light: OmniLight3D, glow: Array) -> void:
+	if not lamps.has(c):
+		lamps[c] = []
+	lamps[c].append({"light": light, "glow": glow, "lit": true})
+
+
+## k = 1 is full brightness
+func dim_lamp(lamp: Dictionary, k: float) -> void:
+	var light: OmniLight3D = lamp["light"]
+	light.light_energy = float(light.get_meta("base")) * k
+
+
+## Out for good. A dying filament's worth of light stays so the room is dark, not black.
+func kill_lamp(lamp: Dictionary) -> void:
+	lamp["lit"] = false
+	flicker_lights.erase(lamp["light"])
+	dim_lamp(lamp, 0.14)
+	var dead := StandardMaterial3D.new()
+	dead.albedo_color = Color(0.16, 0.14, 0.12)
+	for g in lamp["glow"]:
+		g.material_override = dead
 
 
 # ---------------------------------------------------------------- layout
@@ -424,6 +452,7 @@ func _edge(c: Vector2i, d: Vector2i) -> void:
 func _room_light(c: Vector2i) -> void:
 	var cp := cell_pos(c)
 	var l := OmniLight3D.new()
+	var glow := []
 	l.light_color = m["light"]
 	match theme:
 		"basement":
@@ -431,7 +460,7 @@ func _room_light(c: Vector2i) -> void:
 			l.omni_range = 13.0
 			l.position = cp + Vector3(rng.randf_range(-3, 3), H - 0.9, rng.randf_range(-3, 3))
 			l.shadow_enabled = true
-			_sphere(0.1, 0.2, l.position, G.emat(Color(1.0, 0.8, 0.5), 6.0))
+			glow = [_sphere(0.1, 0.2, l.position, G.emat(Color(1.0, 0.8, 0.5), 6.0))]
 			_cyl(0.01, 0.01, 0.85, l.position + Vector3(0, 0.45, 0), m["metal"])
 			if rng.randf() < 0.35:
 				flicker_lights.append(l)
@@ -440,7 +469,7 @@ func _room_light(c: Vector2i) -> void:
 			l.omni_range = 14.0
 			l.position = cp + Vector3(0, H - 0.45, -3.4)
 			l.shadow_enabled = true
-			_tube(l.position)
+			glow = _tube(l.position)
 			if rng.randf() < 0.25:
 				flicker_lights.append(l)
 			# second tube: no shadows, to keep it cheap
@@ -451,7 +480,7 @@ func _room_light(c: Vector2i) -> void:
 			l2.position = cp + Vector3(0, H - 0.45, 3.4)
 			l2.set_meta("base", l2.light_energy)
 			add_child(l2)
-			_tube(l2.position)
+			_add_lamp(c, l2, _tube(l2.position))
 		"theater":
 			l.light_energy = 2.2
 			l.omni_range = 15.0
@@ -459,8 +488,11 @@ func _room_light(c: Vector2i) -> void:
 			l.light_color = Color.from_hsv(rng.randf_range(0.02, 0.1), 0.45, 1.0)
 			l.light_energy = 1.4
 			l.shadow_enabled = true
+			glow = [_sphere(0.14, 0.28, l.position, G.emat(Color(1.0, 0.78, 0.5), 3.0))]
+			_cyl(0.012, 0.012, H - l.position.y, Vector3(l.position.x, (H + l.position.y) * 0.5, l.position.z), m["metal"])
 	l.set_meta("base", l.light_energy)
 	add_child(l)
+	_add_lamp(c, l, glow)
 
 
 # ---------------------------------------------------------------- decoration
@@ -835,6 +867,8 @@ func _pick_kind() -> int:
 	return Enemy.Kind.RAT if r < rats else Enemy.Kind.SHROOM
 
 
+const MOTH_CHANCE := {"basement": 0.15, "laundry": 0.45, "theater": 0.25}
+
 func _spawn_contents() -> void:
 	for c in rooms.keys():
 		if c == start_cell:
@@ -847,7 +881,10 @@ func _spawn_contents() -> void:
 			var spot = _spot(c, 0.6, 2.0, false)
 			if spot == null:
 				continue
-			G.main.spawn_enemy(_pick_kind(), spot)
+			var kind := _pick_kind()
+			if i == 0 and rng.randf() < MOTH_CHANCE[theme]:
+				kind = Enemy.Kind.MOTH   # never more than one to a room
+			G.main.spawn_enemy(kind, spot)
 		var kinds := {"paint": 0.35, "shroom": 0.3, "ammo": 0.015}   # ammo basically never: go get your bullets back
 		for k in kinds.keys():
 			if rng.randf() < kinds[k]:
