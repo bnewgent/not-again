@@ -25,6 +25,7 @@ var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
+var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
 var shot_path := ""
 var shot_frames := 0
 var shot_fumes := 0.0
@@ -37,6 +38,9 @@ var shot_pitch := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G.main = self
+	testing = not OS.get_cmdline_user_args().is_empty()
+	if testing:
+		get_window().unfocusable = true
 	_setup_input()
 	_setup_audio()
 	world = Node3D.new()
@@ -176,7 +180,7 @@ func start_run() -> void:
 	player.reset_run()
 	G.state = "play"
 	input_block = 0.3
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_grab_mouse()
 	load_floor(1)
 
 
@@ -220,6 +224,11 @@ func _pause(on: bool) -> void:
 		G.state = "play"
 		get_tree().paused = false
 		input_block = 0.2
+		_grab_mouse()
+
+
+func _grab_mouse() -> void:
+	if not testing:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -255,8 +264,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if clicked:
 				_pause(false)
 		"play":
-			if clicked and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if clicked and not testing and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				_grab_mouse()
 				input_block = 0.2
 
 
@@ -374,7 +383,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- debug screenshot
 
 func _parse_args() -> void:
-	if not OS.get_cmdline_user_args().is_empty():
+	if testing:
 		Engine.max_fps = 60   # test runs: frames == game time
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
@@ -513,8 +522,6 @@ func _shot_tick() -> void:
 ## Test: holding Shift changes nothing. Same walk speed, and everything else still registers.
 func _shift_sim() -> void:
 	var f := shot_frames
-	if f == 5:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # like a real session: mouse already grabbed
 	if f == 20:
 		_sim_key(KEY_W, true)
 	elif f == 40:
@@ -541,6 +548,7 @@ func _shift_sim() -> void:
 		_sim_key(KEY_SPACE, false)
 		_sim_key(KEY_W, false)
 		_sim_key(KEY_SHIFT, false)
+		print("[Pass] mouse left alone" if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE else "[Fail] test grabbed the mouse")
 
 
 func _sim_key(k: Key, down: bool) -> void:
