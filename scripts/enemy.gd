@@ -1,8 +1,8 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats, spore shrooms and dust moths.
+## Glitch rats, spore shrooms, dust moths, and the small roaches the boss sheds.
 
-enum Kind { RAT, SHROOM, MOTH }
+enum Kind { RAT, SHROOM, MOTH, ROACH }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const WING := preload("res://shaders/moth_wing.gdshader")
@@ -24,6 +24,7 @@ var t := 0.0
 var seed_v := 0.0
 var squeak_t := 0.0
 var dying := false
+var bite := 10.0
 
 # dust moth
 const MOTH_SPEED := 2.8
@@ -57,6 +58,11 @@ func _ready() -> void:
 			_build_shroom()
 			hp = 60.0 * mult
 			collision_mask = 1
+		Kind.ROACH:
+			_build_roach()
+			hp = 20.0 * mult
+			speed = 4.4
+			bite = 5.0
 		Kind.MOTH:
 			_build_moth()
 			hp = 60.0 * mult
@@ -166,6 +172,22 @@ func _build_shroom() -> void:
 	_shape(sh, Vector3(0, 0.65, 0))
 
 
+func _build_roach() -> void:
+	col = Color(1.0, 0.45, 0.08)
+	var m := _glitch_mat(col, 1.1, Color(0.27, 0.12, 0.06))
+	var dark := _glitch_mat(Color(0.9, 0.2, 0.1), 0.8, Color(0.13, 0.06, 0.04))
+	for i in 3:
+		_part(_sph(0.2, 0.4), m, Vector3(0, 0.15, -0.14 + i * 0.17)).scale = Vector3(1.0 - i * 0.12, 0.5, 0.8)
+	_part(_sph(0.11, 0.22), dark, Vector3(0, 0.13, -0.34)).scale = Vector3(1.1, 0.7, 0.9)
+	for sx in [-1.0, 1.0]:
+		_part(_box(Vector3(0.012, 0.012, 0.36)), dark, Vector3(sx * 0.11, 0.2, -0.54), Vector3(0.25, -sx * 0.4, 0))
+		for k in 3:
+			_part(_box(Vector3(0.26, 0.022, 0.022)), dark, Vector3(sx * 0.27, 0.09, -0.16 + k * 0.17), Vector3(0, sx * (0.4 - k * 0.4), -sx * 0.45))
+	var sh := SphereShape3D.new()
+	sh.radius = 0.26
+	_shape(sh, Vector3(0, 0.27, 0))
+
+
 func _wing_mesh(pts: Array, center: Vector2) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -250,7 +272,7 @@ func _physics_process(delta: float) -> void:
 		if dist < 7.0 or (dist < 22.0 and _los(p)):
 			_wake()
 	match kind:
-		Kind.RAT:
+		Kind.RAT, Kind.ROACH:
 			_ai_rat(delta, dt, ts, p, dist, to_p)
 		Kind.SHROOM:
 			_ai_shroom(dt, p, dist, flat)
@@ -266,7 +288,7 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		return
-	model.position.y = absf(sin(t * 16.0)) * 0.12
+	model.position.y = absf(sin(t * 16.0)) * (0.12 if kind == Kind.RAT else 0.03)
 	path_t -= dt
 	if path_t <= 0.0:
 		path_t = 0.25
@@ -284,13 +306,13 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 	move_and_slide()
 	_face(dir)
 	if dist < 1.3 and absf(to_p.y) < 1.5 and attack_cd <= 0.0:
-		p.take_damage(10.0)
+		p.take_damage(bite)
 		attack_cd = 0.8
 		G.play("squeak", global_position, 0.0, randf_range(0.8, 1.2))
 	squeak_t -= dt
 	if squeak_t <= 0.0:
 		squeak_t = randf_range(2.0, 5.0)
-		G.play("squeak", global_position, -6.0, randf_range(0.7, 1.4))
+		G.play("squeak", global_position, -6.0 if kind == Kind.RAT else -14.0, randf_range(0.7, 1.4) * (1.0 if kind == Kind.RAT else 1.7))
 
 
 func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
@@ -478,6 +500,8 @@ func die() -> void:
 	G.main.spawn_burst(center, _fx_col(), 26, 7.0)
 	var floor_pos := Vector3(global_position.x, 0.0, global_position.z)
 	var r := randf()
+	if kind == Kind.ROACH:
+		r *= 2.5   # there are always more of them
 	if r < 0.22:
 		G.main.spawn_pickup("paint", floor_pos)
 	elif r < 0.4:

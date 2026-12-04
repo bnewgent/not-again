@@ -13,6 +13,7 @@ uniform float wobble = 1.0;
 uniform float grime = 0.5;
 uniform float rough = 0.85;
 uniform float metallic_v = 0.0;
+uniform float blotch = 1.0;  // how much spilled paint is on it
 uniform float check = 0.0;   // tile size in meters, 0 = no checkerboard
 uniform vec3 check_color : source_color = vec3(0.2);
 
@@ -77,7 +78,7 @@ void fragment() {
 	vec3 base = tile * mix(1.0, 0.45 + gn, grime);
 
 	// paint blotches that bloom when you're high
-	float blot = smoothstep(0.8, 0.82, vnoise(wpos * 1.4 + 3.1) * 0.8 + vnoise(wpos * 5.0) * 0.2);
+	float blot = smoothstep(0.8, 0.82, vnoise(wpos * 1.4 + 3.1) * 0.8 + vnoise(wpos * 5.0) * 0.2) * blotch;
 	vec3 blot_col = hue_shift(vec3(1.0, 0.1, 0.6), floor(vnoise(wpos * 0.3 + 7.0) * 6.0) * 1.05);
 	base = mix(base, blot_col * 0.5, blot * 0.5);
 

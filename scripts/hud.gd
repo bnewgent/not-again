@@ -142,6 +142,18 @@ func _draw_play(p, w: float, h: float, tt: float) -> void:
 	_text(G.floor_title(G.floor_num), Vector2(24, 34), 16, Color(1, 1, 1, 0.75))
 	_text("unalived: %d" % G.kills, Vector2(24, 56), 14, Color(1, 1, 1, 0.55))
 
+	# boss
+	var b = G.main.boss
+	if b != null and is_instance_valid(b) and b.awake and not b.dead:
+		var bw := minf(620.0, w * 0.5)
+		var r := Rect2((w - bw) * 0.5, 50, bw, 20)
+		_ctext(b.TITLE, 38.0, 24, Color(1, 1, 1))
+		draw_rect(r.grow(4.0), Color(0.42, 0.29, 0.56))
+		draw_rect(r, Color(0.05, 0.04, 0.05))
+		var fw: float = bw * b.health()
+		draw_rect(Rect2(r.position, Vector2(fw, 20)), Color(0.85, 0.2, 0.16))
+		draw_rect(Rect2(r.position + Vector2(maxf(0.0, fw - 4.0), 0), Vector2(4, 20)), Color(1.0, 0.82, 0.29))
+
 	# prompt
 	if p.prompt != "":
 		_ctext(p.prompt, h * 0.62, 20, Color(1, 1, 1, 0.9))

@@ -47,7 +47,7 @@ func enemy_time_scale() -> float:
 
 
 func theme_for(n: int) -> String:
-	return ["basement", "laundry", "theater"][(n - 1) % 3]
+	return ["basement", "laundry", "theater", "cellar"][(n - 1) % 4]
 
 
 func floor_title(n: int) -> String:
@@ -55,9 +55,10 @@ func floor_title(n: int) -> String:
 		"basement": "THE BASEMENT",
 		"laundry": "THE LAUNDRY ROOM",
 		"theater": "THE CINEMA (WHERE THE LAUNDRY ROOM WAS)",
+		"cellar": "THE ROOT CELLAR",
 	}
 	var s: String = names[theme_for(n)]
-	if n > 3:
+	if n > 4:
 		s += " (DEEPER)"
 	return "FLOOR %d  //  %s" % [n, s]
 

@@ -99,6 +99,10 @@ static func build_all() -> Dictionary:
 	# brass settling on concrete: how you find a lost bullet
 	d["tink"] = wav(concat([tone(0.07, 3400, 3300, 0, 45, 0.25), tone(0.14, 4100, 4050, 0, 30, 0.14)]))
 	d["flutter"] = wav(_flutter())
+	d["screech"] = wav(_screech())
+	d["stomp"] = wav(tone(0.22, 85, 38, 0, 16, 0.8))
+	d["chomp"] = wav(concat([tone(0.05, 900, 300, 2, 40, 0.5), tone(0.2, 130, 50, 1, 18, 0.6)]))
+	d["splat"] = wav(_splat())
 	d["fizzle"] = wav(_fizzle())
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
 	return d
@@ -188,6 +192,35 @@ static func _portal() -> PackedFloat32Array:
 		for k in range(1, 5):
 			x += sin(ph * TAU * k + sin(t * 9.0 * k)) / k
 		s[i] = x * sin(PI * t / dur) * 0.3
+	return s
+
+
+static func _screech() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 8
+	var dur := 1.3
+	var s := buf(dur)
+	var ph := 0.0
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.3
+		ph += (520.0 - 260.0 * k + 70.0 * sin(t * 190.0) + lp * 220.0) / RATE
+		var x := fmod(ph, 1.0) * 2.0 - 1.0
+		s[i] = tanh((x * 0.6 + lp * 0.8) * 1.5) * pow(maxf(0.0, sin(PI * sqrt(k))), 0.8) * 0.5
+	return s
+
+
+static func _splat() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 9
+	var s := buf(0.45)
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		lp += (r.randf_range(-1.0, 1.0) - lp) * (0.05 + 0.4 * exp(-t * 14.0))
+		s[i] = tanh(lp * 3.0) * exp(-t * 9.0) * (0.7 + 0.3 * sin(t * 160.0)) * 0.8
 	return s
 
 

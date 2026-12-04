@@ -2,6 +2,8 @@ extends Node3D
 class_name Bullet
 ## A heavy bullet. Hits hard, then drops on the floor so you can go get it back.
 
+const BOSS_PART := preload("res://scripts/boss_part.gd")
+
 var vel := Vector3.ZERO
 var dmg := 100.0
 var bounces := 0
@@ -47,6 +49,11 @@ func _physics_process(delta: float) -> void:
 		if col is Enemy:
 			col.take_damage(dmg, vel.normalized())
 			_drop(hp - vel.normalized() * 0.4, Vector3.UP * 2.0)
+			return
+		if col is BOSS_PART:
+			col.take_damage(dmg, vel.normalized())
+			G.main.spawn_burst(hp, Color(1.0, 0.8, 0.4), 5, 3.0)
+			_drop(hp - vel.normalized() * 0.4, -vel.normalized() * 4.0 + Vector3.UP * 2.0)   # back toward you, not under it
 			return
 		if bounces > 0:
 			bounces -= 1

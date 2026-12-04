@@ -351,6 +351,12 @@ func _bat_hit() -> void:
 		if to.length() < 2.9 and to.normalized().dot(fwd) > 0.4:
 			e.take_damage(40.0 * (1.0 + G.fumes), fwd)
 			hit_any = true
+	for b in get_tree().get_nodes_in_group("boss_weak"):
+		var tb: Vector3 = b.global_position - origin
+		if tb.length() - b.radius < 2.2 and tb.normalized().dot(fwd) > 0.4:
+			b.take_damage(40.0 * (1.0 + G.fumes), fwd)
+			hit_any = true
+			break
 	for s in get_tree().get_nodes_in_group("spores"):
 		if s.global_position.distance_to(origin) < 2.9:
 			s.deflect(fwd)

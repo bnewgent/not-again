@@ -39,7 +39,7 @@ func _physics_process(delta: float) -> void:
 		if col is Player:
 			col.take_damage(12.0)
 			G.trip = minf(1.0, G.trip + 0.07)
-		elif col is Enemy and friendly:
+		elif friendly and col.has_method("take_damage"):
 			col.take_damage(90.0, vel.normalized())
 		G.main.spawn_burst(hit["position"], mat.emission, 8, 3.0)
 		queue_free()

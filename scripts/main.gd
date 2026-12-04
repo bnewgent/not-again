@@ -15,6 +15,7 @@ var music_thread: Thread = null
 var music_gen: Sfx
 var enemies: Array = []
 var npcs: Array = []
+var boss = null
 var shake_amt := 0.0
 var dead_t := 0.0
 var input_block := 0.0
@@ -162,6 +163,11 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.42
 			base_fog = Color(0.06, 0.075, 0.06)
 			env.fog_density = 0.025
+		"cellar":
+			env.ambient_light_color = Color(0.42, 0.42, 0.38)
+			env.ambient_light_energy = 0.75
+			base_fog = Color(0.035, 0.06, 0.055)
+			env.fog_density = 0.009
 		"theater":
 			env.ambient_light_color = Color(0.45, 0.2, 0.45)
 			env.ambient_light_energy = 0.35
@@ -203,6 +209,7 @@ func load_floor(n: int) -> void:
 		ch.queue_free()
 	enemies.clear()
 	npcs.clear()
+	boss = null
 	peace = true
 	level = Level.new()
 	world.add_child(level)
