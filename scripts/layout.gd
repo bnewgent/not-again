@@ -20,7 +20,7 @@ const THEMES := {
 		"aisles": [4.0, 14, 20, 14, 20, true],      # islands of machines, like a supermarket
 		"plaza": [2.2, 15, 20, 13, 18, true],       # wide open, columns, side rooms
 	}},
-	"theater": {"halls": 0.5, "bends": [1, 3], "width": [3, 4], "rooms": {
+	"theater": {"halls": 0.4, "bends": [1, 2], "width": [3, 4], "rooms": {
 		"closet": [0.5, 5, 7, 6, 8, false],
 		"auditorium": [3.5, 16, 22, 17, 22, true],  # seats, screen, curtained bays
 		"lobby": [2.0, 14, 20, 11, 15, true],       # counters and columns
@@ -277,12 +277,12 @@ func _niches(a: Dictionary) -> void:
 func _side_rooms(a: Dictionary) -> void:
 	var r: Rect2i = a["main"]
 	var id: int = rect_id[r.position]
-	var want := clampi(roundi(r.get_area() / 75.0), 1, 5)
+	var want := clampi(roundi(r.get_area() / (120.0 if theme == "theater" else 75.0)), 1, 5)
 	for k in 18:
 		if want <= 0:
 			return
-		if rng.randf() < 0.5:
-			var b := _bump(r, 4, 8, 3, 6)
+		if theme == "theater" or rng.randf() < 0.5:   # in the cinema, anything door shaped is the way on
+			var b := _bump(r, 5, 8, 3, 5)
 			if _free(b, id):
 				_put(a, b, true)
 				want -= 1
@@ -451,7 +451,7 @@ func _fill(a: Dictionary) -> void:
 			_scatter(a, big / 16, "counter", Vector2i(2, 4), Vector2i(2, 6))
 			_scatter(a, big / 12, "wall", Vector2i(1, 1), Vector2i(2, 2))
 		"backstage":
-			_scatter(a, big / 3, "flat", Vector2i(1, 3), Vector2i(1, 5))
+			_scatter(a, big / 9, "flat", Vector2i(1, 3), Vector2i(1, 5))
 
 
 func _zigzag(a: Dictionary) -> void:
@@ -563,7 +563,7 @@ func walkable(c: Vector2i) -> bool:
 
 
 ## Can something `r` meters wide each side go straight from a to b? Loose furniture counts unless walls_only.
-func clear(a: Vector3, b: Vector3, r := 0.3, walls_only := false) -> bool:
+func clear(a: Vector3, b: Vector3, r := 0.42, walls_only := false) -> bool:
 	var to := Vector3(b.x - a.x, 0, b.z - a.z)
 	var n := maxi(1, ceili(to.length() / 0.3))
 	var side := to.normalized().cross(Vector3.UP) * r

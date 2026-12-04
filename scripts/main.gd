@@ -25,6 +25,8 @@ var lowpass: AudioEffectLowPassFilter
 var reverb: AudioEffectReverb
 var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
+var base_ambient := 0.35
+var gloom := 1.0         # drops when a moth has put the lights out around you
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
@@ -179,6 +181,8 @@ func _apply_theme(theme: String) -> void:
 			base_fog = Color(0.3, 0.06, 0.25)
 			env.fog_density = 0.03
 	env.fog_light_color = base_fog
+	base_ambient = env.ambient_light_energy
+	gloom = 1.0
 
 
 # ---------------------------------------------------------------- flow
@@ -387,7 +391,10 @@ func _process(delta: float) -> void:
 	player.cam.h_offset = randf_range(-sh, sh)
 	player.cam.v_offset = randf_range(-sh, sh)
 
-	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
+	var out: bool = level != null and not level.dark.is_empty() and level.is_dark(level.area_of(player.global_position))
+	gloom = move_toward(gloom, 0.07 if out else 1.0, delta * 5.0)
+	env.ambient_light_energy = base_ambient * gloom
+	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5) * gloom
 	env.glow_intensity = 0.9 + f * 0.8
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)

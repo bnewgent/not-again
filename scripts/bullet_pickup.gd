@@ -7,6 +7,8 @@ const TINK_EVERY := 5.0
 var t := 0.0
 var tink_t := TINK_EVERY * randf_range(0.6, 1.0)   # so a pile of them does not tink in unison
 var light: OmniLight3D
+var coming := false     # on its way to your hand, through the furniture if need be
+var checked := false
 
 
 func _ready() -> void:
@@ -45,13 +47,21 @@ func _physics_process(delta: float) -> void:
 		return
 	var target: Vector3 = p.global_position + Vector3(0, 0.8, 0)
 	var d := global_position.distance_to(target)
-	if t > 0.35 and d < 3.0:
+	if t > 0.35 and d < 3.0 and not coming and G.level.area_of(global_position) == G.level.area_of(p.global_position):
+		coming = true
+		collision_mask = 0
+	if coming or (t > 0.35 and d < 3.0):
 		linear_velocity = (target - global_position).normalized() * 12.0
 	if t > 0.35 and d < 1.0:
 		p.collect_bullet()
 		queue_free()
 		return
 	if linear_velocity.length() < 0.5:
+		if not checked and t > 1.0:
+			checked = true
+			var ok: Vector3 = G.level.reachable_spot(global_position)
+			if ok != global_position:
+				global_position = ok + Vector3(0, 0.5, 0)
 		tink_t -= delta
 		if tink_t <= 0.0:
 			tink_t = TINK_EVERY

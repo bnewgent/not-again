@@ -24,6 +24,10 @@ var blocked := {}      # area -> floor already taken
 var flicker_lights: Array = []
 var high_lights: Array = []   # [light, energy], only shine when you're high
 var lamps := {}        # area -> [{light, glow, lit}], what dust moths go for
+var signs: Array = []
+var open := {}         # every tile you can walk to
+var sealed := {}       # and the odd one you can't
+var dark := {}         # rooms a moth has blacked out
 var t := 0.0
 
 
@@ -56,6 +60,7 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 			_intrusion(i)
 	var d: Vector2i = plan.areas[last]["in"]
 	_make_exit_door(door, atan2(-d.x, -d.y))   # facing you as you come in
+	_find_open()
 	_spawn_contents()
 
 
@@ -221,13 +226,13 @@ func open_exit(away_from: Vector3) -> void:
 
 
 func lit_lamps(c: int) -> Array:
-	return lamps.get(c, []).filter(func(l): return l["lit"])
+	return lamps.get(c, []).filter(func(l): return l["lit"] and l["perch"])
 
 
-func _add_lamp(c: int, light: OmniLight3D, glow: Array) -> void:
+func _add_lamp(c: int, light: OmniLight3D, glow: Array, perch := true) -> void:
 	if not lamps.has(c):
 		lamps[c] = []
-	lamps[c].append({"light": light, "glow": glow, "lit": true})
+	lamps[c].append({"light": light, "glow": glow, "lit": true, "perch": perch, "flicker": flicker_lights.has(light)})
 
 
 ## k = 1 is full brightness
@@ -236,15 +241,37 @@ func dim_lamp(lamp: Dictionary, k: float) -> void:
 	light.light_energy = float(light.get_meta("base")) * k
 
 
-## Out for good. A dying filament's worth of light stays so the room is dark, not black.
-func kill_lamp(lamp: Dictionary) -> void:
-	lamp["lit"] = false
+func _set_lamp(lamp: Dictionary, on: bool) -> void:
+	if lamp["lit"] == on:
+		return
+	lamp["lit"] = on
 	flicker_lights.erase(lamp["light"])
-	dim_lamp(lamp, 0.14)
+	if on and lamp["flicker"]:
+		flicker_lights.append(lamp["light"])
+	dim_lamp(lamp, 1.0 if on else 0.0)
 	var dead := StandardMaterial3D.new()
-	dead.albedo_color = Color(0.16, 0.14, 0.12)
+	dead.albedo_color = Color(0.1, 0.09, 0.08)
 	for g in lamp["glow"]:
-		g.material_override = dead
+		if on:
+			g.material_override = g.get_meta("lit_mat")
+		else:
+			g.set_meta("lit_mat", g.material_override)
+			g.material_override = dead
+
+
+## Every light in room i goes out, and in the halls either side of it. Only the exit signs stay on.
+func blackout(i: int, on := true) -> void:
+	if on:
+		dark[i] = true
+	else:
+		dark.erase(i)
+	for k in [i - 1, i, i + 1]:
+		for l in lamps.get(k, []):
+			_set_lamp(l, not is_dark(k))
+
+
+func is_dark(i: int) -> bool:
+	return dark.has(i) or (i % 2 == 1 and (dark.has(i - 1) or dark.has(i + 1)))
 
 
 # ---------------------------------------------------------------- layout
@@ -282,7 +309,7 @@ func _fits(i: int, p: Vector3, radius: float, on_route := false) -> bool:
 	for x in range(floori(r.position.x), ceili(r.end.x)):
 		for y in range(floori(r.position.y), ceili(r.end.y)):
 			var c := Vector2i(x, y)
-			if plan.tile.get(c, -1) != i or plan.isl.has(c) or (not on_route and plan.lane.has(c)):
+			if plan.tile.get(c, -1) != i or plan.isl.has(c) or sealed.has(c) or (not on_route and plan.lane.has(c)):
 				return false
 	for b in blocked.get(i, []):
 		if (b as Rect2).intersects(r):
@@ -300,10 +327,61 @@ func _reserve(i: int, r: Rect2) -> void:
 func _spot(i: int, radius: float, on_route := false, within = null):
 	for k in 40:
 		var p := _any(i, within)
-		if _fits(i, p, radius, on_route):
+		if _fits(i, p, radius, on_route) and (radius < 0.5 or _keeps_open(p, radius)):
 			_reserve(i, _rect_at(p, radius))
 			return p
 	return null
+
+
+## Would something this big here leave the floor around it in one piece? Props must not wall off a corner.
+func _keeps_open(p: Vector3, radius: float) -> bool:
+	var r := _rect_at(p, radius)
+	var x0 := floori(r.position.x) - 1
+	var y0 := floori(r.position.y) - 1
+	var x1 := ceili(r.end.x)
+	var y1 := ceili(r.end.y)
+	var ring := {}
+	for x in range(x0, x1 + 1):
+		for y in range(y0, y1 + 1):
+			if (x == x0 or x == x1 or y == y0 or y == y1) and plan.walkable(Vector2i(x, y)):
+				ring[Vector2i(x, y)] = true
+	return ring.is_empty() or _flood(ring.keys()[0], func(c): return ring.has(c)).size() == ring.size()
+
+
+func _flood(from: Vector2i, ok: Callable) -> Dictionary:
+	var seen := {from: true}
+	var todo: Array[Vector2i] = [from]
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not seen.has(c + d) and ok.call(c + d):
+				seen[c + d] = true
+				todo.append(c + d)
+	return seen
+
+
+## Everywhere you can walk to. Anything the furniture still cut off is closed for good.
+func _find_open() -> void:
+	open = _flood(plan.path[0], func(c): return plan.walkable(c))
+	for c in plan.tile:
+		if plan.walkable(c) and not open.has(c):
+			sealed[c] = true
+	for c in sealed:
+		plan.nav.set_point_solid(c, true)
+
+
+## Where a bullet lying at p should be instead, if you could never get near it. Returns p when it's fine.
+func reachable_spot(p: Vector3) -> Vector3:
+	if plan == null:
+		return p
+	var best := p
+	var bd := INF
+	for c in open:
+		var d := Vector2(c.x + 0.5 - p.x, c.y + 0.5 - p.z).length_squared()
+		if d < bd:
+			bd = d
+			best = plan.pos(c)
+	return p if bd < 4.0 else best
 
 
 ## Enemies walk around this.
@@ -545,6 +623,7 @@ func _build_geometry() -> void:
 		here = parts[l["area"]]
 		_slab(l, l["y0"], l["y1"])
 	_door_frames()
+	_signs()
 
 
 func _slab(w: Dictionary, y0: float, y1: float) -> void:
@@ -571,6 +650,107 @@ func _door_frames() -> void:
 			for s in [-1.0, 1.0]:
 				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"], false)
 			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"], false)
+
+
+## The way on is marked, the way back isn't. A lit sign over every doorway you haven't been through
+## yet, and in the bright places hanging arrows along the route, blank on the back.
+func _signs() -> void:
+	for i in range(0, plan.areas.size() - 1, 2):
+		here = parts[i]
+		var a: Dictionary = plan.areas[i]
+		var link: Dictionary = plan.areas[i + 1]
+		var r: Rect2i = link["rects"][0]
+		var d: Vector2i = link["in"]
+		var out := Vector3(d.x, 0, d.y)
+		var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5) - Vector3(d.x * r.size.x, 0, d.y * r.size.y) * 0.5
+		var y := clampf(link["h"] + 0.32, 2.35, a["h"] - 0.2)
+		_sign(mid - out * 0.12 + Vector3(0, y, 0), -out, "", 1.0)
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.16, 0.1)
+		l.light_energy = 1.6
+		l.omni_range = 5.5
+		l.position = mid - out * 0.9 + Vector3(0, y - 0.1, 0)
+		here.add_child(l)
+	if theme == "basement":
+		return
+	# walk the route, and wherever no sign would be in view, hang one up ahead
+	var path: Array = plan.path
+	var blind := 0
+	for k in range(3, path.size() - 8):
+		blind = 0 if _sign_in_view(path[k]) else blind + 1
+		if blind < 2:
+			continue
+		var at := -1
+		for q in range(k + 3, k + 8):
+			if plan.areas[plan.tile[path[q]]]["type"] != "door" and plan.clear(plan.pos(path[k]), plan.pos(path[q]), 0.1, true):
+				at = q
+		if at < 0:
+			continue
+		blind = 0
+		var came := _snap_dir(path[at] - path[k])
+		var go: Vector2i = path[mini(at + 5, path.size() - 1)] - path[at]
+		var right := go.x * -came.y + go.y * came.x
+		var ahead := go.x * came.x + go.y * came.y
+		var arrow := ""
+		if absi(right) > ahead:
+			arrow = "right" if right > 0 else "left"
+		_hang_sign(path[at], came, arrow)
+
+
+func _sign_in_view(c: Vector2i) -> bool:
+	var p: Vector3 = plan.pos(c)
+	for g in signs:
+		var at := Vector3(g["at"].x, 0, g["at"].z)
+		var to := at - p
+		if to.length() > 0.5 and to.length() < 20.0 and g["face"].dot(-to.normalized()) > 0.35 and plan.clear(p, at + g["face"] * 0.3, 0.05, true):
+			return true
+	return false
+
+
+func _hang_sign(c: Vector2i, came: Vector2i, arrow: String) -> void:
+	var i: int = plan.tile[c]
+	var h: float = plan.areas[i]["h"]
+	var y := minf(h - 0.25, 3.0)
+	here = parts[i]
+	var at: Vector3 = plan.pos(c) + Vector3(0, y, 0)
+	_sign(at, -Vector3(came.x, 0, came.y), arrow, 0.85)
+	var side := Vector3(absi(came.y), 0, absi(came.x)) * 0.35
+	for e in [-1.0, 1.0]:
+		if h - y > 0.3:
+			_cyl(0.012, 0.012, h - y - 0.15, at + side * e + Vector3(0, (h - y) * 0.5 + 0.07, 0), m["metal"], false, null, 5)
+
+
+func _snap_dir(v: Vector2i) -> Vector2i:
+	return Vector2i(signi(v.x), 0) if absi(v.x) >= absi(v.y) else Vector2i(0, signi(v.y))
+
+
+## Lit on the side that faces `face`.
+func _sign(at: Vector3, face: Vector3, arrow: String, s: float) -> void:
+	signs.append({"at": at, "face": face, "arrow": arrow})
+	var root := Node3D.new()
+	root.position = at
+	root.rotation.y = atan2(face.x, face.z)
+	root.scale = Vector3.ONE * s
+	here.add_child(root)
+	_box(Vector3(1.15, 0.36, 0.09), Vector3.ZERO, m["wood"] if theme == "basement" else m["metal"], false, root)
+	var red := G.emat(Color(1.0, 0.16, 0.1), 2.2)
+	var label := Label3D.new()
+	label.text = "DOWN" if theme == "basement" else "EXIT"
+	label.font_size = 96
+	label.pixel_size = 0.0031
+	label.outline_size = 0
+	label.double_sided = false
+	label.shaded = false
+	label.modulate = Color(2.6, 0.3, 0.2)
+	label.position = Vector3(0, 0, 0.05)
+	root.add_child(label)
+	if arrow != "":
+		var x := 1.0 if arrow == "right" else -1.0   # viewer's right is local +X
+		label.position.x = -x * 0.14
+		label.pixel_size = 0.0027
+		for q in [-1.0, 1.0]:
+			var b := _box(Vector3(0.17, 0.045, 0.02), Vector3(x * 0.42, q * 0.045, 0.055), red, false, root)
+			b.rotation.z = -x * q * 0.75
 
 
 func _area_lights(i: int) -> void:
@@ -1082,7 +1262,9 @@ func _auditorium(i: int) -> void:
 	sl.omni_range = 17.0
 	sl.shadow_enabled = true
 	sl.position = w["mid"] + n * 2.5 + Vector3(0, 3.5, 0)
+	sl.set_meta("base", sl.light_energy)
 	here.add_child(sl)
+	_add_lamp(i, sl, [scr], false)
 	var r: Rect2i = plan.areas[i]["main"]
 	var depth := float(r.size.x if absf(n.x) > 0.5 else r.size.y)
 	var width := float(r.size.y if absf(n.x) > 0.5 else r.size.x)
@@ -1090,13 +1272,14 @@ func _auditorium(i: int) -> void:
 	var front: Vector3 = mid - n * depth * 0.5
 	var seats := [[], []]
 	var backs := [[], []]
-	var d := 3.6
+	var d := 3.5   # rows sit square on the tiles, so there is always a way along between them
 	while d < depth - 1.2:
 		var row := []
 		var cnt := int((width - 0.6) / 0.8)
 		for k in cnt + 1:
 			var p := front + n * d + along * (k - (cnt - 1) * 0.5) * 0.8
-			if k < cnt and _fits(i, p, 0.39):
+			# a walkway at both ends, and beside any wall in the way
+			if k < cnt and _fits(i, p, 0.39) and _floor_at(i, p + along * 1.4) and _floor_at(i, p - along * 1.4):
 				row.append(p)
 				continue
 			if row.size() >= 2:
@@ -1115,7 +1298,7 @@ func _auditorium(i: int) -> void:
 					_reserve(i, _rect_at(s, 0.38))
 					_solid(s, Vector2(0.4, 0.4))
 			row = []
-		d += 2.4
+		d += 3.0
 	var sb := BoxMesh.new()
 	sb.size = Vector3(0.75, 0.45, 0.7)
 	var bb := BoxMesh.new()
@@ -1123,6 +1306,11 @@ func _auditorium(i: int) -> void:
 	for v in 2:
 		_multi(sb, m["seat_trip"] if v == 1 else m["seat"], seats[v])
 		_multi(bb, m["seat_trip"] if v == 1 else m["seat"], backs[v])
+
+
+func _floor_at(i: int, p: Vector3) -> bool:
+	var c: Vector2i = plan.at(p)
+	return plan.tile.get(c, -1) == i and not plan.isl.has(c)
 
 
 func _poster(w: Dictionary) -> void:
