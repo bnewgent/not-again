@@ -212,10 +212,10 @@ func _update_huff(delta: float, blocked: bool) -> void:
 			huff_snd_t = 0.95
 	else:
 		huff_snd_t = 0.0
-		G.fumes = maxf(0.0, G.fumes - 0.055 * delta)
+		G.fumes = maxf(0.0, G.fumes - 0.1 * delta)   # full bar clears in 10 s
 	if pressed_now("huff") and can_charge <= 0.0 and not blocked:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
-	G.trip = maxf(0.0, G.trip - 0.018 * delta)
+	G.trip = maxf(0.0, G.trip - 0.05 * delta)   # one shroom (0.35) lasts 7 s
 	if G.fumes >= 0.92:
 		blackout = minf(1.0, blackout + delta * 0.35)
 		take_damage(9.0 * delta, true)
@@ -379,7 +379,7 @@ func collect(kind: String) -> void:
 	match kind:
 		"paint":
 			can_charge = minf(100.0, can_charge + 50.0)
-			G.play("spray")
+			G.play("spray", null, -14.0)
 			G.main.hud.flash_msg("+ paint. smells like home.")
 		"shroom":
 			hp = minf(max_hp, hp + 25.0)

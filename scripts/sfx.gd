@@ -96,6 +96,8 @@ static func build_all() -> Dictionary:
 	d["gulp"] = wav(tone(0.3, 240, 80, 0, 6, 0.6))
 	d["spray"] = wav(_spray(r))
 	d["ric"] = wav(add_noise(tone(0.3, 2600, 1700, 0, 12, 0.3), r, 0.3, 60, 0.7))
+	# brass settling on concrete: how you find a lost bullet
+	d["tink"] = wav(concat([tone(0.07, 3400, 3300, 0, 45, 0.25), tone(0.14, 4100, 4050, 0, 30, 0.14)]))
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
 	return d
 
