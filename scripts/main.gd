@@ -536,6 +536,12 @@ func _shot_tick() -> void:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
 	if "--shiftsim" in OS.get_cmdline_user_args():
 		_shift_sim()
+	if "--ratsim" in OS.get_cmdline_user_args():
+		_rat_sim()
+		return
+	if "--walk" in OS.get_cmdline_user_args():
+		_walk_bot()
+		return
 	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
 		var st := []
 		for e in enemies:
@@ -577,6 +583,168 @@ func _shot_tick() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot_path)
 		print("[Pass] saved screenshot to ", shot_path)
+		get_tree().quit()
+
+
+var rat_last := {}
+var rat_stuck := {}
+
+## What a CharacterBody3D actually ran into on its last move. For test logs.
+func _hits(b: CharacterBody3D) -> String:
+	var what := []
+	for k in b.get_slide_collision_count():
+		var c := b.get_slide_collision(k)
+		var o = c.get_collider()
+		if o is Enemy:
+			what.append("rat")
+		elif c.get_normal().y > 0.7:
+			continue
+		else:
+			var sz := ""
+			for ch in o.get_children():
+				if ch is CollisionShape3D:
+					sz = str(ch.shape.size.snapped(Vector3.ONE * 0.01)) if ch.shape is BoxShape3D else ch.shape.get_class()
+			what.append("%s %s n%s @%s" % [o.get_parent().name, sz, str(c.get_normal().snapped(Vector3.ONE * 0.1)), str(c.get_position().snapped(Vector3.ONE * 0.1))])
+	return "vel %s, hits: %s" % [str(b.velocity.snapped(Vector3.ONE * 0.1)), ", ".join(what)]
+
+
+## What solid things are within r of a body. For test logs.
+func _touching(body: CollisionObject3D, r: float) -> String:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = r
+	q.shape = sh
+	q.transform = Transform3D(Basis(), body.global_position + Vector3(0, 0.4, 0))
+	q.collision_mask = 1 | 4
+	q.exclude = [body.get_rid()]
+	var what := []
+	for h in body.get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var c: Node = h["collider"]
+		if c is Enemy:
+			what.append("rat")
+			continue
+		var sz := ""
+		for ch in c.get_children():
+			if ch is CollisionShape3D and ch.shape is BoxShape3D:
+				sz = str(ch.shape.size.snapped(Vector3.ONE * 0.01))
+		what.append("%s%s rot%.2f @%s" % [c.get_parent().name, sz, c.global_rotation.y, str(c.global_position.snapped(Vector3.ONE * 0.1))])
+	return ", ".join(what)
+
+
+## Test: rats chase you across a cinema auditorium. Report any that stop short of you.
+func _rat_sim() -> void:
+	player.hp = 100.0
+	player.hurt_flash = 0.0
+	if shot_frames == 1:
+		peace = false
+		var aud := -1
+		for i in level.plan.areas.size():
+			if level.plan.areas[i]["type"] == "auditorium":
+				aud = i
+				break
+		if aud < 0:
+			print("[Fail] no auditorium on this floor")
+			get_tree().quit()
+			return
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		var r: Rect2i = level.plan.areas[aud]["main"]
+		player.global_position = Vector3(r.position.x + 1.5, player.global_position.y, r.position.y + 1.5)
+		var n := 0
+		for k in 400:
+			if n >= 10:
+				break
+			var c := Vector2i(r.position.x + randi() % r.size.x, r.position.y + randi() % r.size.y)
+			if level.plan.walkable(c) and level.open.has(c) and level.plan.pos(c).distance_to(player.global_position) > 6.0:
+				spawn_enemy(Enemy.Kind.RAT, level.plan.pos(c))
+				n += 1
+		print("[Info] auditorium area %d, %d rats" % [aud, n])
+	if shot_frames == 20:
+		for e in enemies:
+			e.active = true
+	if shot_frames % 60 == 0 and shot_frames > 30:
+		for e in enemies:
+			var id: int = e.get_instance_id()
+			var p: Vector3 = e.global_position
+			var d: float = Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length()
+			if rat_last.has(id) and p.distance_to(rat_last[id]) < 0.3 and d > 2.5:
+				rat_stuck[id] = rat_stuck.get(id, 0) + 1
+				if rat_stuck[id] == 2:
+					print("[Info] rat stuck at %s (%.1f m from you), waypoint %s, solid tile: %s, touching: %s" % [str(p.snapped(Vector3.ONE * 0.1)), d, str(e.waypoint.snapped(Vector3.ONE * 0.1)), str(level.plan.nav.is_point_solid(level.plan.at(p))), _hits(e)])
+			else:
+				rat_stuck[id] = 0
+			rat_last[id] = p
+	if shot_frames == 60 * 25:
+		var near := 0
+		for e in enemies:
+			if Vector2(e.global_position.x - player.global_position.x, e.global_position.z - player.global_position.z).length() < 2.0:
+				near += 1
+		print("[Info] after 25 s: %d of %d rats reached you" % [near, enemies.size()])
+		get_tree().quit()
+
+var walk_from := Vector3.ZERO
+var walk_k := 0
+var walk_snags := 0
+
+## Test: walk the route to the exit the way a rat would path, and report every place we get stuck.
+func _walk_bot() -> void:
+	var p: Vector3 = player.global_position
+	var goal: Vector3 = level.exit_pos
+	var wp: Vector3 = level.plan.step_toward(p, goal)
+	if "--human" in OS.get_cmdline_user_args():
+		# like a person: head for a spot a few tiles on along the route, drifting side to side
+		var path: Array = level.plan.path
+		var here := 0
+		var bd := INF
+		for k in range(maxi(0, walk_k - 4), mini(path.size(), walk_k + 12)):
+			var dd: float = Vector2(path[k].x + 0.5 - p.x, path[k].y + 0.5 - p.z).length()
+			if dd < bd:
+				bd = dd
+				here = k
+		walk_k = maxi(walk_k, here)
+		var aim: Vector3 = level.plan.pos(path[mini(walk_k + 3, path.size() - 1)])
+		var side := Vector3(aim.z - p.z, 0, p.x - aim.x).normalized()
+		wp = aim + side * sin(shot_frames * 0.013) * 0.6
+	var d := Vector3(wp.x - p.x, 0, wp.z - p.z)
+	player.bot_wish = d.normalized() if d.length() > 0.05 else Vector3.ZERO
+	if d.length() > 0.05:
+		player.yaw = atan2(-d.x, -d.z)
+	if shot_frames == 1:
+		walk_from = p
+	if Vector2(goal.x - p.x, goal.z - p.z).length() < 1.6:
+		print("[Pass] floor %d: reached the exit in %.0f s, %d snags" % [shot_floor, shot_frames / 60.0, walk_snags])
+		get_tree().quit()
+		return
+	if shot_frames % 90 == 0:
+		if p.distance_to(walk_from) < 0.6:
+			walk_snags += 1
+			var q := PhysicsShapeQueryParameters3D.new()
+			var sh := SphereShape3D.new()
+			sh.radius = 0.6
+			q.shape = sh
+			q.transform = Transform3D(Basis(), p + Vector3(0, 0.7, 0))
+			q.collision_mask = 1
+			q.exclude = [player.get_rid()]
+			var what := []
+			for h in player.get_world_3d().direct_space_state.intersect_shape(q, 8):
+				var c: Node = h["collider"]
+				var owner_n: Node = c.get_parent()
+				var label := String(owner_n.name)
+				if owner_n is MeshInstance3D and owner_n.mesh != null:
+					label = owner_n.mesh.get_class()
+					if owner_n.mesh is BoxMesh:
+						label += str(owner_n.mesh.size)
+				var sz := ""
+				for ch in c.get_children():
+					if ch is CollisionShape3D and ch.shape is BoxShape3D:
+						sz = str(ch.shape.size)
+				what.append("%s%s @%s" % [label, sz, str(c.global_position.snapped(Vector3.ONE * 0.1))])
+			print("[Info] snag at %s area %d (%s), heading to %s, touching: %s" % [str(p.snapped(Vector3.ONE * 0.1)), level.area_of(p), level.plan.areas[maxi(level.area_of(p), 0)]["type"], str(wp.snapped(Vector3.ONE * 0.1)), ", ".join(what)])
+			player.global_position = Vector3(wp.x, p.y + 0.2, wp.z)   # get past it and keep looking
+		walk_from = player.global_position
+	if shot_frames > 60 * 400:
+		print("[Fail] floor %d: never reached the exit, %d snags" % [shot_floor, walk_snags])
 		get_tree().quit()
 
 

@@ -36,6 +36,7 @@ var bat_cd := 0.0
 var bat_t := -1.0
 var bat_hit_done := false
 var huffing := false
+var bot_wish := Vector3.ZERO   # test runs only: walk this way instead of reading keys
 var huff_snd_t := 0.0
 var hurt_flash := 0.0
 var blackout := 0.0
@@ -164,6 +165,8 @@ func _physics_process(delta: float) -> void:
 	if input.length() > 1.0:
 		input = input.normalized()
 	var wish := Basis(Vector3.UP, yaw) * Vector3(input.x, 0, input.y)
+	if bot_wish != Vector3.ZERO:
+		wish = bot_wish   # a test bot is steering
 	if G.fumes > 0.4:
 		wish = wish.rotated(Vector3.UP, sin(Time.get_ticks_msec() * 0.0013) * 0.4 * (G.fumes - 0.4))
 	var spd := WALK

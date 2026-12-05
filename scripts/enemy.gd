@@ -55,7 +55,9 @@ func _ready() -> void:
 	seed_v = randf() * 100.0
 	t = seed_v
 	collision_layer = 4
-	collision_mask = 1 | 4
+	# nothing bumps into each other: a pack would jam solid in a two-tile aisle.
+	# rats and roaches keep apart by steering instead (_spread)
+	collision_mask = 1
 	model = Node3D.new()
 	add_child(model)
 	var mult := 1.0 + 0.12 * (G.floor_num - 1)
@@ -329,6 +331,7 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 		dir = dir.normalized()
 	if dist > 3.0:
 		dir = dir.rotated(Vector3.UP, sin(t * 5.0 + seed_v) * 0.2)
+	dir = (dir + _spread()).normalized()
 	knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
 	velocity.x = dir.x * speed * ts + knock.x
 	velocity.z = dir.z * speed * ts + knock.z
@@ -343,6 +346,20 @@ func _ai_rat(delta: float, dt: float, ts: float, p, dist: float, to_p: Vector3) 
 	if squeak_t <= 0.0:
 		squeak_t = randf_range(2.0, 5.0)
 		G.play("squeak", global_position, -6.0 if kind == Kind.RAT else -14.0, randf_range(0.7, 1.4) * (1.0 if kind == Kind.RAT else 1.7))
+
+
+## A nudge away from any of the pack it's right on top of.
+func _spread() -> Vector3:
+	var push := Vector3.ZERO
+	for e in G.main.enemies:
+		if e == self or not is_instance_valid(e) or e.kind != kind:
+			continue
+		var d: Vector3 = global_position - e.global_position
+		d.y = 0.0
+		var l := d.length()
+		if l < 0.75:
+			push += (d / l if l > 0.01 else Vector3(cos(seed_v), 0, sin(seed_v))) * (0.75 - l) / 0.75
+	return push * 1.6
 
 
 ## Come round the side if there's floor there. Two of them won't line up for one bullet.

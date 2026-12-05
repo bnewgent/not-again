@@ -1113,7 +1113,7 @@ func _kit_draw(parts: Dictionary) -> void:
 
 
 func _heap(i: int, within) -> void:
-	var spot = _spot(i, 0.7, plan.is_link(i), within)
+	var spot = _spot(i, 0.7, false, within)   # never on the way through: a heap in a hall plugs it
 	if spot == null:
 		return
 	_clothes(spot, rng.randf_range(0.8, 1.1), null)
