@@ -223,7 +223,7 @@ func _update_huff(delta: float, blocked: bool) -> void:
 		G.fumes = maxf(0.0, G.fumes - 0.1 * delta)   # full bar clears in 10 s
 	if pressed_now("huff") and can_charge <= 0.0 and not blocked:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
-	G.trip = maxf(0.0, G.trip - 0.012 * delta)   # one shroom (0.35) lasts about 30 s
+	G.trip = maxf(0.0, G.trip - 0.024 * delta)   # one shroom (0.35) lasts about 15 s, a full trip about 40 s
 	if G.fumes >= 0.92:
 		blackout = minf(1.0, blackout + delta * 0.35)
 		take_damage(9.0 * delta, true)
