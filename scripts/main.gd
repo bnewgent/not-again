@@ -412,7 +412,9 @@ func _process(delta: float) -> void:
 
 func _parse_args() -> void:
 	if testing:
-		Engine.max_fps = 60   # test runs: frames == game time
+		# never cap. run tests with Godot's --fixed-fps 60 so frames still == game time
+		Engine.max_fps = 0
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			shot_path = a.substr(7)
@@ -443,6 +445,9 @@ var shot_end := 150
 var shot_end_override := 0
 var shot_fwd := 0.0
 var shot_area := -1
+var shot_clock := 0
+var shot_last := 0
+var shot_worst := 0
 var shot_look := ""   # "rat:2.0" - stand 2 m from the rat, facing it
 
 
@@ -550,7 +555,18 @@ func _shot_tick() -> void:
 				player.fire()
 		if shot_frames == 120:
 			print("[Info] enemies left: ", enemies.size(), " kills: ", G.kills, " chamber: ", player.chamber, " pocket: ", player.pocket, " pickups on floor: ", get_tree().get_nodes_in_group("x").size())
+	if shot_frames == 30:
+		shot_clock = Time.get_ticks_usec()   # skip loading
+	elif shot_frames > 30:
+		var now := Time.get_ticks_usec()
+		shot_worst = maxi(shot_worst, now - shot_last)
+		shot_last = now
+	if shot_frames == 30:
+		shot_last = shot_clock
 	if shot_frames == shot_end:
+		if shot_end > 40:
+			var avg := (shot_end - 30) / ((Time.get_ticks_usec() - shot_clock) / 1e6)
+			print("[Info] real fps: avg %.0f, worst frame %.1f ms" % [avg, shot_worst / 1000.0])
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot_path)
 		print("[Pass] saved screenshot to ", shot_path)
