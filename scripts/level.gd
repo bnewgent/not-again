@@ -438,19 +438,32 @@ func _make_mats() -> void:
 			m["light"] = Color(1.0, 0.72, 0.45)
 		"laundry":
 			var cyan := Color(0.15, 0.85, 1.0)
-			m["floor"] = G.neon_mat(Color(0.5, 0.49, 0.41), cyan, 1.6, 0.0, 1.0, 0.5, 0.45)
+			m["floor"] = G.neon_mat(Color(0.42, 0.4, 0.33), cyan, 1.6, 0.0, 1.0, 0.7, 0.45)
 			m["floor"].set_shader_parameter("check", 0.8)
-			m["floor"].set_shader_parameter("check_color", Color(0.2, 0.29, 0.25))
-			m["wall"] = G.neon_mat(Color(0.4, 0.42, 0.35), cyan, 1.6, 0.0, 1.0, 0.6)
-			m["ceil"] = G.neon_mat(Color(0.36, 0.37, 0.33), cyan, 1.6, 0.0)
+			m["floor"].set_shader_parameter("check_color", Color(0.05, 0.1, 0.1))
+			m["wall"] = G.neon_mat(Color(0.09, 0.19, 0.19), cyan, 1.6, 0.0, 1.0, 0.6, 0.5)
+			m["tile"] = G.neon_mat(Color(0.5, 0.47, 0.38), Color(1.0, 0.5, 0.2), 4.0, 0.0, 1.0, 0.8, 0.4)
+			m["trim"] = G.neon_mat(Color(0.05, 0.06, 0.06), Color(1.0, 0.2, 0.6), 0.5, 0.0, 1.0, 0.3, 0.5)
+			m["ceil"] = G.neon_mat(Color(0.13, 0.14, 0.13), cyan, 1.6, 0.0)
 			m["ceil"].set_shader_parameter("check", 0.8)
-			m["ceil"].set_shader_parameter("check_color", Color(0.3, 0.31, 0.27))
+			m["ceil"].set_shader_parameter("check_color", Color(0.1, 0.11, 0.1))
 			m["door"] = G.neon_mat(Color(0.3, 0.31, 0.32), Color(0.4, 0.5, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
-			m["light"] = Color(0.95, 0.98, 0.9)
-			m["washer"] = G.neon_mat(Color(0.6, 0.61, 0.58), Color(0.5, 0.35, 1.0), 0.46, 0.0, 1.0, 0.3, 0.4)
-			m["chrome"] = G.neon_mat(Color(0.5, 0.51, 0.53), Color(1.0, 0.4, 0.85), 0.06, 0.0, 1.0, 0.1, 0.25, 0.3)
-			m["panel"] = G.neon_mat(Color(0.04, 0.04, 0.05), Color(0.2, 0.9, 1.0), 0.1, 0.0, 1.0, 0.1, 0.3)
-			m["glass"] = _swirl_mat(Color(0.035, 0.045, 0.055), 0.0, 0.0, 0.12)
+			m["light"] = Color(0.82, 1.0, 0.9)
+			# old enamel: almond, harvest gold, avocado, steel, white gone yellow
+			var enamel := [Color(0.6, 0.55, 0.44), Color(0.52, 0.36, 0.1), Color(0.28, 0.33, 0.12), Color(0.42, 0.44, 0.47), Color(0.66, 0.65, 0.58)]
+			var glow := [Color(1.0, 0.6, 0.2), Color(1.0, 0.85, 0.1), Color(0.4, 1.0, 0.2), Color(0.3, 0.6, 1.0), Color(0.6, 0.35, 1.0)]
+			for k in enamel.size():
+				m["enamel%d" % k] = G.neon_mat(enamel[k], glow[k], 0.46, 0.0, 1.0, 0.45, 0.4)
+			m["chrome"] = G.neon_mat(Color(0.55, 0.56, 0.58), Color(1.0, 0.4, 0.85), 0.06, 0.0, 1.0, 0.1, 0.22, 0.6)
+			m["panel"] = G.neon_mat(Color(0.03, 0.03, 0.035), Color(0.2, 0.9, 1.0), 0.1, 0.0, 1.0, 0.1, 0.3)
+			m["glass"] = _swirl_mat(Color(0.03, 0.04, 0.045), 0.0, 0.0, 0.12)
+			m["glass_on"] = G.emat(Color(1.0, 0.62, 0.28), 1.6)
+			m["led_r"] = G.emat(Color(1.0, 0.1, 0.05), 4.0)
+			m["led_g"] = G.emat(Color(0.2, 1.0, 0.3), 4.0)
+			m["plastic"] = G.neon_mat(Color(0.62, 0.28, 0.08), Color(1.0, 0.4, 0.1), 0.3, 0.0, 1.0, 0.3, 0.35)
+			m["plastic2"] = G.neon_mat(Color(0.1, 0.32, 0.36), Color(0.1, 1.0, 0.9), 0.3, 0.0, 1.0, 0.3, 0.35)
+			m["cork"] = G.neon_mat(Color(0.42, 0.29, 0.17), Color(1.0, 0.6, 0.2), 1.0, 0.0, 1.0, 0.6, 1.0)
+			m["paper"] = G.neon_mat(Color(0.75, 0.73, 0.66), Color(1.0, 1.0, 0.5), 0.2, 0.0, 1.0, 0.3, 0.9)
 			m["suds"] = _swirl_mat(Color(0.2, 0.21, 0.18), 1.0, 0.07, 0.06)
 		"cellar":
 			m["floor"] = G.neon_mat(Color(0.23, 0.17, 0.11), Color(0.1, 0.5, 0.35), 2.0, 0.0, 1.0, 0.9, 1.0)
@@ -804,10 +817,12 @@ func _lamp(i: int, at: Vector3, energy: float, reach: float) -> void:
 	var glow := []
 	match theme:
 		"laundry":
-			energy *= 0.95
+			# harsh pools with dark between them
+			energy *= 1.35
+			l.omni_range = reach * 0.62
 			l.position = at + Vector3(0, h - 0.45, 0)
 			glow = _tube(at, h)
-			if rng.randf() < 0.25:
+			if rng.randf() < 0.3:
 				flicker_lights.append(l)
 		_:
 			# bulbs hang at head-and-a-bit height even when the ceiling is way up there
@@ -973,19 +988,6 @@ func _flat(r: Rect2i) -> void:
 
 
 ## Two rows of machines back to back.
-func _washer_island(r: Rect2i, parts_out: Dictionary) -> void:
-	var l := maxi(r.size.x, r.size.y)
-	var along := Vector3(1, 0, 0) if r.size.x >= r.size.y else Vector3(0, 0, 1)
-	var out := Vector3(along.z, 0, along.x)
-	var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
-	var n := floori(l / WASH_W)
-	for side in [-1.0, 1.0]:
-		var row := []
-		for k in n:
-			row.append(mid + out * side * 0.41 + along * (k - (n - 1) * 0.5) * WASH_W)
-		_washer_row(-1, row, {"n": out * side, "along": along}, parts_out, n)
-
-
 func _crate(i: int, s: float, within) -> void:
 	var spot = _spot(i, s * 0.62, plan.is_link(i), within)   # niches are beside the route, side rooms can be on it
 	if spot == null:
@@ -1011,50 +1013,155 @@ func _tube(p: Vector3, h: float) -> Array:
 
 
 const WASH_W := 0.92
+const ENAMELS := 5
+var kit := {}         # shared meshes for the laundromat machines, built once
+var glow_lights := 0  # warm lights from running dryers, kept few
 
+
+## A 3 a.m. laundromat. Tube light in pools, dark teal tile, a cream band along the bottom of the walls,
+## old machines in mismatched enamel, and the stuff people leave lying around.
 func _decor_laundry(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
-	var parts := {"body": [], "ring": [], "glass": [], "panel": []}
+	var link: bool = plan.is_link(i)
+	var parts := {}
+	for w in _walls_of(i, 0.3):
+		_wainscot(w)
 	for w in _walls_of(i, 2.0):
-		if not plan.is_link(i) and rng.randf() < 0.12 and w["len"] >= 3.0:
+		var roll := rng.randf()
+		if link:
+			if roll < 0.45:
+				_washers(i, w, parts, roll < 0.1)
+			elif roll < 0.55:
+				_chairs(i, w)
+			continue
+		if roll < 0.42:
+			_washers(i, w, parts, false)
+		elif roll < 0.56:
+			_washers(i, w, parts, true)
+		elif roll < 0.68:
+			_chairs(i, w)
+		elif roll < 0.78:
+			_vending(i, w)
+		elif roll < 0.9:
+			_corkboard(w)
+		elif w["len"] >= 3.0:
 			_lost_sign(w)
-		else:
-			_washers(i, w, parts)
 	for q in plan.islands:
 		if q["area"] == i:
 			_washer_island(q["rect"], parts)
-	var body := BoxMesh.new()
-	body.size = Vector3(0.9, 0.96, 0.78)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.25
-	ring.outer_radius = 0.33
-	ring.rings = 20
-	ring.ring_segments = 6
-	var glass := QuadMesh.new()
-	glass.size = Vector2(0.56, 0.56)
-	var panel := BoxMesh.new()
-	panel.size = Vector3(0.5, 0.09, 0.03)
-	_multi(body, m["washer"], parts["body"])
-	_multi(ring, m["chrome"], parts["ring"])
-	_multi(glass, m["glass"], parts["glass"])
-	_multi(panel, m["panel"], parts["panel"])
-	if not plan.is_link(i):
-		for k in roundi(_size_k(i) * (3.0 if a["type"] == "plaza" else 1.0)):
+	_kit_draw(parts)
+	if not link:
+		var k := _size_k(i)
+		for n in roundi(k * (2.0 if a["type"] == "plaza" else 1.0)):
 			_folding_table(i)
-		for k in roundi(_size_k(i) * 2.0):
+		for n in roundi(rng.randf_range(0.5, 2.0) * k):
+			_cart(i)
+		if rng.randf() < 0.6 * k:
+			_rack(i)
+		if rng.randf() < 0.5:
 			_heap(i, null)
+		if rng.randf() < 0.35:
+			_mop_bucket(i)
 	for k in a["alcoves"]:
 		if rng.randf() < 0.4:
 			_heap(i, k)
-	for k in rng.randi_range(0, 2):
+	for k in rng.randi_range(0, 1):
 		var pm := PlaneMesh.new()
 		var sz := rng.randf_range(1.4, 2.6)
 		pm.size = Vector2(sz, sz * rng.randf_range(0.6, 1.0))
 		pm.subdivide_width = 4
 		pm.subdivide_depth = 4
-		_mi(pm, _any(i) + Vector3(0, 0.012 + 0.004 * k, 0), m["suds"]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if rng.randf() < 0.5:
+		_mi(pm, _any(i) + Vector3(0, 0.012, 0), m["suds"]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if rng.randf() < 0.4:
 		_shroom_model(_wall_hug(i, 0.4), rng.randf_range(0.5, 1.0))
+
+
+## Cream tile up to waist height with a dark trim on top.
+func _wainscot(w: Dictionary) -> void:
+	var along: Vector3 = w["along"]
+	var wl: float = w["len"]
+	var size := Vector3(0.04, 1.1, 0.04) + along * (wl - 0.04)
+	_box(size, w["mid"] + w["n"] * 0.02 + Vector3(0, 0.55, 0), m["tile"], false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	size = Vector3(0.07, 0.07, 0.07) + along * (wl - 0.07)
+	_box(size, w["mid"] + w["n"] * 0.035 + Vector3(0, 1.12, 0), m["trim"], false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _kit_mesh(key: String) -> Array:
+	if kit.has(key):
+		return kit[key]
+	var mesh
+	var mat: Material
+	if key.begins_with("body"):
+		mesh = BoxMesh.new()
+		mesh.size = Vector3(0.9, 0.96, 0.78)
+		mat = m["enamel" + key.substr(4)]
+	elif key.begins_with("top"):
+		mesh = BoxMesh.new()
+		mesh.size = Vector3(0.84, 0.9, 0.7)
+		mat = m["enamel" + key.substr(3)]
+	elif key.begins_with("console"):
+		mesh = BoxMesh.new()
+		mesh.size = Vector3(0.84, 0.24, 0.12)
+		mat = m["enamel" + key.substr(7)]
+	else:
+		match key:
+			"bezel":
+				mesh = TorusMesh.new()
+				mesh.inner_radius = 0.165
+				mesh.outer_radius = 0.215
+				mesh.rings = 20
+				mesh.ring_segments = 6
+				mat = m["chrome"]
+			"glass", "glass_on":
+				mesh = CylinderMesh.new()
+				mesh.top_radius = 0.17
+				mesh.bottom_radius = 0.17
+				mesh.height = 0.012
+				mesh.radial_segments = 18
+				mesh.rings = 1
+				mat = m[key]
+			"strip":
+				mesh = BoxMesh.new()
+				mesh.size = Vector3(0.86, 0.15, 0.02)
+				mat = m["panel"]
+			"kick":
+				mesh = BoxMesh.new()
+				mesh.size = Vector3(0.86, 0.07, 0.02)
+				mat = m["panel"]
+			"slot":
+				mesh = BoxMesh.new()
+				mesh.size = Vector3(0.07, 0.1, 0.02)
+				mat = m["chrome"]
+			"led_r", "led_g":
+				mesh = BoxMesh.new()
+				mesh.size = Vector3(0.03, 0.03, 0.02)
+				mat = m[key]
+			"lid":
+				mesh = BoxMesh.new()
+				mesh.size = Vector3(0.62, 0.02, 0.46)
+				mat = m["chrome"]
+			"knob":
+				mesh = CylinderMesh.new()
+				mesh.top_radius = 0.045
+				mesh.bottom_radius = 0.045
+				mesh.height = 0.04
+				mesh.radial_segments = 10
+				mesh.rings = 1
+				mat = m["chrome"]
+	kit[key] = [mesh, mat]
+	return kit[key]
+
+
+func _kit_put(parts: Dictionary, key: String, xf: Transform3D) -> void:
+	if not parts.has(key):
+		parts[key] = []
+	parts[key].append(xf)
+
+
+func _kit_draw(parts: Dictionary) -> void:
+	for key in parts:
+		var km := _kit_mesh(key)
+		_multi(km[0], km[1], parts[key])
 
 
 func _heap(i: int, within) -> void:
@@ -1067,7 +1174,7 @@ func _heap(i: int, within) -> void:
 
 
 ## Machines along a wall, wherever they don't narrow the way through.
-func _washers(i: int, w: Dictionary, parts: Dictionary) -> void:
+func _washers(i: int, w: Dictionary, parts: Dictionary, top_loaders: bool) -> void:
 	var n := floori((w["len"] - 0.04) / WASH_W)
 	var group := []
 	for k in n + 1:
@@ -1075,8 +1182,11 @@ func _washers(i: int, w: Dictionary, parts: Dictionary) -> void:
 		if k < n and _fits_wall(i, p, w["along"]):
 			group.append(p)
 			continue
-		if group.size() >= 2 and rng.randf() < 0.8:
-			_washer_row(i, group, w, parts)
+		if group.size() >= 2 and rng.randf() < 0.85:
+			if top_loaders:
+				_top_loader_row(i, group, w, parts)
+			else:
+				_washer_row(i, group, w, parts)
 		group = []
 
 
@@ -1084,32 +1194,230 @@ func _fits_wall(i: int, p: Vector3, along: Vector3) -> bool:
 	return _fits(i, p, 0.4) and _fits(i, p + along * 0.06, 0.4) and _fits(i, p - along * 0.06, 0.4)
 
 
+## A run of front loaders, maybe with dryers stacked on top. One enamel per run, they were bought together.
 func _washer_row(i: int, group: Array, w: Dictionary, parts: Dictionary, stacked := -1) -> void:
 	var b := Basis(Vector3.UP, atan2(w["n"].x, w["n"].z))   # local +Z looks into the room
+	var face := b * Basis(Vector3.RIGHT, PI * 0.5)
 	var n := group.size()
 	var upper := n if rng.randf() < 0.5 else rng.randi_range(0, n)
 	if stacked >= 0:
 		upper = stacked
+	var body := "body%d" % (rng.randi() % ENAMELS)
+	var running := []
 	for row in 2:
 		var cnt := n if row == 0 else upper
 		if cnt == 0:
 			continue
 		for k in cnt:
 			var p: Vector3 = group[k] + Vector3(0, row * 0.98, 0)
-			parts["body"].append(Transform3D(b, p + Vector3(0, 0.48, 0)))
-			parts["ring"].append(Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), p + b * Vector3(0, 0.42, 0.4)))
-			parts["glass"].append(Transform3D(b, p + b * Vector3(0, 0.42, 0.425)))
-			parts["panel"].append(Transform3D(b, p + b * Vector3(-0.12, 0.86, 0.395)))
+			var on := rng.randf() < 0.22
+			_kit_put(parts, body, Transform3D(b, p + Vector3(0, 0.48, 0)))
+			_kit_put(parts, "bezel", Transform3D(face, p + b * Vector3(0, 0.44, 0.4)))
+			_kit_put(parts, "glass_on" if on else "glass", Transform3D(face, p + b * Vector3(0, 0.44, 0.392)))
+			_kit_put(parts, "strip", Transform3D(b, p + b * Vector3(0, 0.86, 0.395)))
+			_kit_put(parts, "slot", Transform3D(b, p + b * Vector3(0.28, 0.86, 0.41)))
+			_kit_put(parts, "led_g" if on else "led_r", Transform3D(b, p + b * Vector3(-0.3, 0.86, 0.41)))
+			if row == 0:
+				_kit_put(parts, "kick", Transform3D(b, p + b * Vector3(0, 0.05, 0.395)))
+			if on:
+				running.append(p + b * Vector3(0, 0.44, 0.9))
+			elif rng.randf() < 0.05:
+				_out_of_order(p + b * Vector3(0, 0.64, 0.42), b)
 		var holder := Node3D.new()
 		holder.position = (group[0] + group[cnt - 1]) * 0.5 + Vector3(0, row * 0.98 + 0.49, 0)
 		holder.basis = b
 		here.add_child(holder)
 		_collider(holder, _shape_box(Vector3(cnt * WASH_W, 0.98, 0.8)))
+	_dryer_glow(running)
 	if i < 0:
 		return   # an island: the plan already knows
 	for p in group:
 		_reserve(i, _rect_at(p, 0.4))
 		_solid(p, Vector2(0.46, 0.4) if w["along"].x > 0.5 else Vector2(0.4, 0.46))
+
+
+## Waist-high top loaders with the dial console at the back.
+func _top_loader_row(i: int, group: Array, w: Dictionary, parts: Dictionary) -> void:
+	var b := Basis(Vector3.UP, atan2(w["n"].x, w["n"].z))
+	var face := b * Basis(Vector3.RIGHT, PI * 0.5)
+	var e := rng.randi() % ENAMELS
+	for p in group:
+		_kit_put(parts, "top%d" % e, Transform3D(b, p + b * Vector3(0, 0.45, 0.04)))
+		_kit_put(parts, "lid", Transform3D(b, p + b * Vector3(0, 0.91, 0.1)))
+		_kit_put(parts, "console%d" % e, Transform3D(b, p + b * Vector3(0, 1.02, -0.25)))
+		_kit_put(parts, "knob", Transform3D(face, p + b * Vector3(0.22, 1.04, -0.18)))
+		_kit_put(parts, "slot", Transform3D(b, p + b * Vector3(-0.2, 1.04, -0.18)))
+		_kit_put(parts, "kick", Transform3D(b, p + b * Vector3(0, 0.05, 0.395)))
+	var holder := Node3D.new()
+	holder.position = (group[0] + group[-1]) * 0.5 + Vector3(0, 0.57, 0)
+	holder.basis = b
+	here.add_child(holder)
+	_collider(holder, _shape_box(Vector3(group.size() * WASH_W, 1.14, 0.8)))
+	if i < 0:
+		return
+	for p in group:
+		_reserve(i, _rect_at(p, 0.4))
+		_solid(p, Vector2(0.46, 0.4) if w["along"].x > 0.5 else Vector2(0.4, 0.46))
+
+
+## Running dryers throw a little warm light on the floor in front of them.
+func _dryer_glow(spots: Array) -> void:
+	if spots.is_empty() or glow_lights >= 10:
+		return
+	glow_lights += 1
+	var at := Vector3.ZERO
+	for p in spots:
+		at += p
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.6, 0.3)
+	l.light_energy = 0.5 + 0.15 * spots.size()
+	l.omni_range = 3.0
+	l.position = at / spots.size()
+	here.add_child(l)
+
+
+func _out_of_order(at: Vector3, b: Basis) -> void:
+	var root := Node3D.new()
+	root.position = at
+	root.basis = b
+	root.rotation.z = rng.randf_range(-0.15, 0.15)
+	here.add_child(root)
+	_box(Vector3(0.36, 0.22, 0.005), Vector3.ZERO, m["paper"], false, root)
+	var label := Label3D.new()
+	label.text = "OUT OF\nORDER"
+	label.font_size = 48
+	label.pixel_size = 0.0022
+	label.outline_size = 0
+	label.modulate = Color(0.08, 0.08, 0.1)
+	label.shaded = true
+	label.position = Vector3(0, 0, 0.004)
+	root.add_child(label)
+
+
+## Back to back machines standing out in the room.
+func _washer_island(r: Rect2i, parts_out: Dictionary) -> void:
+	var l := maxi(r.size.x, r.size.y)
+	var along := Vector3(1, 0, 0) if r.size.x >= r.size.y else Vector3(0, 0, 1)
+	var out := Vector3(along.z, 0, along.x)
+	var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	var n := floori(l / WASH_W)
+	for side in [-1.0, 1.0]:
+		var row := []
+		for k in n:
+			row.append(mid + out * side * 0.41 + along * (k - (n - 1) * 0.5) * WASH_W)
+		_washer_row(-1, row, {"n": out * side, "along": along}, parts_out, n)
+
+
+## Find room against wall w for something `width` long and `depth` deep. Returns its centre on the floor, or null.
+func _wall_run(i: int, w: Dictionary, width: float, depth: float):
+	var slack: float = w["len"] - width - 0.2
+	if slack < 0.0:
+		return null
+	for tries in 6:
+		var p: Vector3 = w["mid"] + w["along"] * rng.randf_range(-0.5, 0.5) * slack + w["n"] * depth * 0.5
+		var ok := true
+		var k := -width * 0.5 + depth * 0.5
+		while k <= width * 0.5 - depth * 0.5 + 0.01:
+			if not _fits(i, p + w["along"] * k, depth * 0.5):
+				ok = false
+				break
+			k += 0.35
+		if ok:
+			var half := Vector2(width, depth) * 0.5 if w["along"].x > 0.5 else Vector2(depth, width) * 0.5
+			_reserve(i, Rect2(p.x - half.x, p.z - half.y, half.x * 2.0, half.y * 2.0))
+			_solid(p, half)
+			return p
+	return null
+
+
+## A row of moulded plastic chairs, waiting.
+func _chairs(i: int, w: Dictionary) -> void:
+	var n := rng.randi_range(3, 5)
+	var p = _wall_run(i, w, n * 0.55, 0.6)
+	if p == null:
+		return
+	var root := Node3D.new()
+	root.position = p
+	root.basis = Basis(Vector3.UP, atan2(w["n"].x, w["n"].z))
+	here.add_child(root)
+	var mat: Material = m["plastic"] if rng.randf() < 0.6 else m["plastic2"]
+	_box(Vector3(n * 0.55, 0.05, 0.08), Vector3(0, 0.38, -0.05), m["metal"], false, root)   # the shared rail
+	for k in n:
+		if rng.randf() < 0.12:
+			continue   # one missing
+		var x := (k - (n - 1) * 0.5) * 0.55
+		_box(Vector3(0.46, 0.05, 0.44), Vector3(x, 0.44, 0.02), mat, false, root)
+		var back := _box(Vector3(0.46, 0.42, 0.04), Vector3(x, 0.7, -0.22), mat, false, root)
+		back.rotation.x = -0.12
+		for lx in [-0.18, 0.18]:
+			_box(Vector3(0.03, 0.4, 0.03), Vector3(x + lx, 0.2, 0.0), m["metal"], false, root)
+		if rng.randf() < 0.15:
+			_clothes(Vector3(x, 0.47, 0.02), 0.4, root)
+	_collider(root, _shape_box(Vector3(n * 0.55, 0.9, 0.55)), Vector3(0, 0.45, 0))
+
+
+## A lit vending machine: soap, softener, snacks nobody buys. It lights its corner of the room.
+func _vending(i: int, w: Dictionary) -> void:
+	var p = _wall_run(i, w, 1.1, 0.85)
+	if p == null:
+		return
+	var root := Node3D.new()
+	root.position = p
+	root.basis = Basis(Vector3.UP, atan2(w["n"].x, w["n"].z))
+	here.add_child(root)
+	_box(Vector3(1.0, 1.9, 0.8), Vector3(0, 0.95, 0), m["panel"], true, root)
+	var hue: float = [0.0, 0.58, 0.08][rng.randi() % 3]
+	var face := G.emat(Color(0.85, 0.95, 1.0), 0.7)
+	_box(Vector3(0.62, 1.2, 0.02), Vector3(-0.12, 1.05, 0.405), face, false, root)
+	_box(Vector3(0.92, 0.22, 0.02), Vector3(0, 1.75, 0.405), G.emat(Color.from_hsv(hue, 0.85, 1.0), 2.5), false, root)
+	_box(Vector3(0.18, 0.5, 0.02), Vector3(0.34, 1.2, 0.405), m["chrome"], false, root)
+	_box(Vector3(0.6, 0.16, 0.03), Vector3(-0.12, 0.28, 0.405), m["trim"], false, root)
+	var items := []
+	var box := BoxMesh.new()
+	box.size = Vector3(0.08, 0.13, 0.06)
+	for shelf in 5:
+		for k in 5:
+			items.append(Transform3D(Basis(), Vector3(-0.36 + k * 0.12, 0.55 + shelf * 0.24, 0.36)))
+	var colors := [Color(0.8, 0.2, 0.1), Color(0.1, 0.4, 0.8), Color(0.9, 0.75, 0.1)]
+	var root_items := Node3D.new()
+	root.add_child(root_items)
+	var saved := here
+	here = root_items
+	for c in colors.size():
+		var mine := []
+		for k in items.size():
+			if k % colors.size() == c and rng.randf() < 0.8:
+				mine.append(items[k])
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = colors[c]
+		_multi(box, mat, mine)
+	here = saved
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.8, 0.92, 1.0)
+	l.light_energy = 1.1
+	l.omni_range = 4.0
+	l.position = Vector3(0, 1.2, 0.9)
+	root.add_child(l)
+
+
+## Cork board of flyers: lost cat, rooms to rent, a band.
+func _corkboard(w: Dictionary) -> void:
+	var root := Node3D.new()
+	root.position = w["mid"] + w["n"] * 0.03 + Vector3(0, 1.65, 0)
+	root.rotation.y = atan2(w["n"].x, w["n"].z)
+	here.add_child(root)
+	var wd := minf(w["len"] - 0.4, rng.randf_range(1.2, 1.8))
+	_box(Vector3(wd + 0.08, 0.98, 0.04), Vector3.ZERO, m["trim"], false, root)
+	_box(Vector3(wd, 0.9, 0.03), Vector3(0, 0, 0.01), m["cork"], false, root)
+	var tints := [Color(0.75, 0.73, 0.66), Color(0.75, 0.7, 0.4), Color(0.6, 0.7, 0.75), Color(0.75, 0.55, 0.6)]
+	for k in rng.randi_range(4, 9):
+		var fw := rng.randf_range(0.16, 0.3)
+		var f := _box(Vector3(fw, fw * rng.randf_range(1.1, 1.4), 0.004), Vector3(rng.randf_range(-0.5, 0.5) * (wd - 0.3), rng.randf_range(-0.28, 0.28), 0.03), G.neon_mat(tints[rng.randi() % tints.size()], Color(1, 1, 0.5), 0.2, 0.0, 1.0, 0.4, 0.9), false, root)
+		f.rotation.z = rng.randf_range(-0.15, 0.15)
+		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for j in 2:
+			var stripe := _box(Vector3(fw * rng.randf_range(0.4, 0.8), 0.012, 0.002), Vector3(0, 0.03 - j * 0.04, 0.003), m["trim"], false, f)
+			stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _lost_sign(w: Dictionary) -> void:
@@ -1138,14 +1446,97 @@ func _folding_table(i: int) -> void:
 	root.rotation.y = rng.randi_range(0, 1) * PI * 0.5
 	here.add_child(root)
 	_solid(spot, Vector2(0.6, 1.3) if root.rotation.y > 0.1 else Vector2(1.3, 0.6))
-	_box(Vector3(2.6, 0.08, 1.2), Vector3(0, 0.9, 0), m["washer"], false, root)
+	_box(Vector3(2.6, 0.05, 1.2), Vector3(0, 0.9, 0), m["tile"], false, root)
+	_box(Vector3(2.64, 0.06, 1.24), Vector3(0, 0.86, 0), m["trim"], false, root)
 	for lx in [-1.2, 1.2]:
 		for lz in [-0.5, 0.5]:
-			_box(Vector3(0.07, 0.86, 0.07), Vector3(lx, 0.43, lz), m["metal"], false, root)
+			_box(Vector3(0.06, 0.84, 0.06), Vector3(lx, 0.42, lz), m["chrome"], false, root)
 	_collider(root, _shape_box(Vector3(2.6, 0.94, 1.2)), Vector3(0, 0.47, 0))
 	_clothes(Vector3(-0.6, 0.93, 0), 0.6, root)
 	if rng.randf() < 0.6:
 		_clothes(Vector3(0.7, 0.93, 0.1), 0.45, root)
+	# detergent jugs
+	for k in rng.randi_range(0, 3):
+		var jug := G.neon_mat(Color.from_hsv(float([0.0, 0.08, 0.6, 0.35][rng.randi() % 4]), 0.75, 0.6), Color(1, 0.4, 0.8), 0.2, 0.0, 1.0, 0.2, 0.4)
+		_box(Vector3(0.14, 0.26, 0.1), Vector3(rng.randf_range(0.0, 1.1), 1.06, rng.randf_range(-0.45, 0.45)), jug, false, root).rotation.y = rng.randf() * TAU
+
+
+## A wheeled wire cart with a hanging rail, half full.
+func _cart(i: int) -> void:
+	var spot = _spot(i, 0.55)
+	if spot == null:
+		return
+	_solid(spot, Vector2(0.45, 0.35))
+	var root := Node3D.new()
+	root.position = spot
+	root.rotation.y = rng.randf() * TAU
+	here.add_child(root)
+	var wire: Material = m["chrome"]
+	# open basket: four sides and a bottom
+	_box(Vector3(0.8, 0.02, 0.55), Vector3(0, 0.42, 0), wire, false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.8, 0.36, 0.015), Vector3(0, 0.6, s * 0.27), wire, false, root)
+		_box(Vector3(0.015, 0.36, 0.55), Vector3(s * 0.4, 0.6, 0), wire, false, root)
+	for x in [-0.38, 0.38]:
+		for z in [-0.25, 0.25]:
+			_box(Vector3(0.025, 0.4, 0.025), Vector3(x, 0.22, z), wire, false, root)
+			_cyl(0.04, 0.04, 0.03, Vector3(x, 0.04, z), m["trim"], false, root, 8).rotation.x = PI * 0.5
+	for x in [-0.38, 0.38]:
+		_box(Vector3(0.025, 1.3, 0.025), Vector3(x, 1.05, -0.25), wire, false, root)
+	_box(Vector3(0.8, 0.025, 0.025), Vector3(0, 1.7, -0.25), wire, false, root)
+	if rng.randf() < 0.7:
+		_clothes(Vector3(0, 0.45, 0), 0.5, root)
+	if rng.randf() < 0.5:
+		_hang_shirts(root, Vector3(0, 1.7, -0.25), 0.7, rng.randi_range(1, 3))
+	_collider(root, _shape_box(Vector3(0.82, 1.0, 0.58)), Vector3(0, 0.5, 0))
+
+
+## A rolling garment rack of things nobody came back for.
+func _rack(i: int) -> void:
+	var spot = _spot(i, 0.9)
+	if spot == null:
+		return
+	_solid(spot, Vector2(0.85, 0.3))
+	var root := Node3D.new()
+	root.position = spot
+	root.rotation.y = rng.randi_range(0, 1) * PI * 0.5
+	here.add_child(root)
+	for x in [-0.8, 0.8]:
+		_box(Vector3(0.03, 1.7, 0.03), Vector3(x, 0.85, 0), m["chrome"], false, root)
+		_box(Vector3(0.03, 0.03, 0.5), Vector3(x, 0.04, 0), m["chrome"], false, root)
+	_box(Vector3(1.6, 0.03, 0.03), Vector3(0, 1.68, 0), m["chrome"], false, root)
+	_hang_shirts(root, Vector3(0, 1.68, 0), 1.45, rng.randi_range(4, 8))
+	_collider(root, _shape_box(Vector3(1.66, 1.7, 0.5)), Vector3(0, 0.85, 0))
+
+
+func _hang_shirts(root: Node3D, bar: Vector3, span: float, n: int) -> void:
+	var real := [Color(0.42, 0.38, 0.3), Color(0.35, 0.1, 0.09), Color(0.13, 0.19, 0.3), Color(0.5, 0.48, 0.43), Color(0.2, 0.22, 0.17), Color(0.45, 0.3, 0.32)]
+	var neon := [Color(1.0, 0.8, 0.1), Color(1.0, 0.15, 0.5), Color(0.2, 0.6, 1.0), Color(0.7, 0.3, 1.0), Color(0.2, 1.0, 0.6), Color(1.0, 0.4, 0.2)]
+	for k in n:
+		var c := rng.randi() % real.size()
+		var x := (k - (n - 1) * 0.5) * span / maxf(n, 1.0) + rng.randf_range(-0.03, 0.03)
+		var mat := G.neon_mat(real[c], neon[c], 0.15, 0.0, 1.0, 0.6, 1.0)
+		var shirt := Node3D.new()
+		shirt.position = bar + Vector3(x, 0, 0)
+		shirt.rotation.y = PI * 0.5 + rng.randf_range(-0.2, 0.2)
+		root.add_child(shirt)
+		_box(Vector3(0.36, 0.02, 0.02), Vector3(0, -0.07, 0), m["chrome"], false, shirt)    # hanger
+		var long := rng.randf_range(0.55, 0.9)
+		_box(Vector3(0.44, long, 0.05), Vector3(0, -0.08 - long * 0.5, 0), mat, false, shirt)
+		for s in [-1.0, 1.0]:
+			var sleeve := _box(Vector3(0.12, 0.3, 0.05), Vector3(s * 0.25, -0.22, 0), mat, false, shirt)
+			sleeve.rotation.z = s * 0.35
+
+
+## Yellow mop bucket, mop standing in it.
+func _mop_bucket(i: int) -> void:
+	var spot = _spot(i, 0.4)
+	if spot == null:
+		return
+	var yellow := G.neon_mat(Color(0.75, 0.6, 0.08), Color(1.0, 0.9, 0.1), 0.3, 0.0, 1.0, 0.5, 0.4)
+	_box(Vector3(0.5, 0.36, 0.38), spot + Vector3(0, 0.2, 0), yellow, true).rotation.y = rng.randf() * TAU
+	var stick := _cyl(0.015, 0.015, 1.4, spot + Vector3(0.05, 0.85, 0), m["wood"], false, null, 6)
+	stick.rotation = Vector3(0.25, 0, 0.15)
 
 
 ## A heap of somebody's laundry.

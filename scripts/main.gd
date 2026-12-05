@@ -166,10 +166,11 @@ func _apply_theme(theme: String) -> void:
 			base_fog = Color(0.12, 0.07, 0.04)
 			env.fog_density = 0.035
 		"laundry":
-			env.ambient_light_color = Color(0.43, 0.45, 0.41)
-			env.ambient_light_energy = 0.42
-			base_fog = Color(0.06, 0.075, 0.06)
-			env.fog_density = 0.025
+			# 3 a.m. laundromat: pools of tube light, dark teal between them
+			env.ambient_light_color = Color(0.3, 0.44, 0.44)
+			env.ambient_light_energy = 0.2
+			base_fog = Color(0.02, 0.07, 0.07)
+			env.fog_density = 0.03
 		"cellar":
 			env.ambient_light_color = Color(0.42, 0.42, 0.38)
 			env.ambient_light_energy = 0.75
@@ -431,6 +432,8 @@ func _parse_args() -> void:
 			shot_fwd = a.substr(6).to_float()
 		elif a.begins_with("--end="):
 			shot_end_override = a.substr(6).to_int()
+		elif a.begins_with("--area="):   # stand in the middle of area N
+			shot_area = a.substr(7).to_int()
 
 
 var shot_combat := false
@@ -439,6 +442,7 @@ var shot_reload := false
 var shot_end := 150
 var shot_end_override := 0
 var shot_fwd := 0.0
+var shot_area := -1
 var shot_look := ""   # "rat:2.0" - stand 2 m from the rat, facing it
 
 
@@ -462,6 +466,13 @@ func _start_shot() -> void:
 	player.reset_run()
 	G.state = "play"
 	load_floor(shot_floor)
+	if shot_area >= 0 and level.plan != null:
+		var ac := level.area_center(clampi(shot_area, 0, level.plan.areas.size() - 1))
+		player.global_position = Vector3(ac.x, player.global_position.y, ac.z)
+	if "--peace" in args:   # nothing to fight, just look
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
 	player.yaw = shot_yaw
 	player.pitch = shot_pitch
 	player.global_position += Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -shot_fwd)
