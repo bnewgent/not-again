@@ -205,8 +205,11 @@ func _physics_process(delta: float) -> void:
 func _update_huff(delta: float, blocked: bool) -> void:
 	huffing = G.held("huff") and not blocked and can_charge > 0.0
 	if huffing:
-		can_charge = maxf(0.0, can_charge - 12.0 * delta)   # a full can is about 8 s of huffing
-		G.fumes = minf(1.0, G.fumes + 0.55 * delta)          # zero to the red in under 2 s
+		# slow and steady, so you can stop where you like. a full can is ~9.5 s and still worth
+		# the same as it always was (enough to overdose), it just takes longer to get there
+		can_charge = maxf(0.0, can_charge - 10.5 * delta)
+		G.fumes = minf(1.0, G.fumes + 0.15 * delta)
+		G.trip = minf(1.0, G.trip + 0.03 * delta)   # a faint nudge toward the shroom trip: a whole can is about one shroom
 		hp = minf(max_hp, hp + 11.0 * delta)
 		huff_snd_t -= delta
 		if huff_snd_t <= 0.0:
