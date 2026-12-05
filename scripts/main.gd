@@ -26,7 +26,6 @@ var reverb: AudioEffectReverb
 var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
 var base_ambient := 0.35
-var gloom := 1.0         # drops when a moth has put the lights out around you
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
@@ -183,7 +182,6 @@ func _apply_theme(theme: String) -> void:
 			env.fog_density = 0.03
 	env.fog_light_color = base_fog
 	base_ambient = env.ambient_light_energy
-	gloom = 1.0
 
 
 # ---------------------------------------------------------------- flow
@@ -392,10 +390,8 @@ func _process(delta: float) -> void:
 	player.cam.h_offset = randf_range(-sh, sh)
 	player.cam.v_offset = randf_range(-sh, sh)
 
-	var out: bool = level != null and not level.dark.is_empty() and level.is_dark(level.area_of(player.global_position))
-	gloom = move_toward(gloom, 0.07 if out else 1.0, delta * 5.0)
-	env.ambient_light_energy = base_ambient * gloom
-	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5) * gloom
+	env.ambient_light_energy = base_ambient
+	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
 	env.glow_intensity = 0.9 + f * 0.8
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
@@ -498,6 +494,11 @@ func _start_shot() -> void:
 			if n.kind == "rat":
 				n.state = "idle"
 				n.held.visible = false
+	if "--moths" in args:   # a roost of three a little way ahead of you
+		peace = false
+		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
+		for k in 3:
+			spawn_enemy(Enemy.Kind.MOTH, ahead + Vector3(k * 0.6 - 0.6, 0, 0))
 	shot_combat = "--combat" in args
 	if shot_combat:
 		var cp := level.area_center(0)
@@ -535,6 +536,12 @@ func _shot_tick() -> void:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
 	if "--shiftsim" in OS.get_cmdline_user_args():
 		_shift_sim()
+	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
+		var st := []
+		for e in enemies:
+			if e.kind == Enemy.Kind.MOTH:
+				st.append("%s%s" % [e.moth_state, "" if e.active else "(asleep)"])
+		print("[Info] t=%.1fs hp=%.0f moths: %s" % [shot_frames / 60.0, player.hp, ", ".join(st)])
 	if shot_combat and shot_frames % 12 == 0:
 		player.hp = 100.0
 		var best = null

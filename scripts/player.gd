@@ -205,8 +205,8 @@ func _physics_process(delta: float) -> void:
 func _update_huff(delta: float, blocked: bool) -> void:
 	huffing = G.held("huff") and not blocked and can_charge > 0.0
 	if huffing:
-		can_charge = maxf(0.0, can_charge - 18.0 * delta)
-		G.fumes = minf(1.0, G.fumes + 0.26 * delta)
+		can_charge = maxf(0.0, can_charge - 12.0 * delta)   # a full can is about 8 s of huffing
+		G.fumes = minf(1.0, G.fumes + 0.55 * delta)          # zero to the red in under 2 s
 		hp = minf(max_hp, hp + 11.0 * delta)
 		huff_snd_t -= delta
 		if huff_snd_t <= 0.0:

@@ -23,11 +23,9 @@ var m := {}
 var blocked := {}      # area -> floor already taken
 var flicker_lights: Array = []
 var high_lights: Array = []   # [light, energy], only shine when you're high
-var lamps := {}        # area -> [{light, glow, lit}], what dust moths go for
 var signs: Array = []
 var open := {}         # every tile you can walk to
 var sealed := {}       # and the odd one you can't
-var dark := {}         # rooms a moth has blacked out
 var t := 0.0
 
 
@@ -223,55 +221,6 @@ func open_exit(away_from: Vector3) -> void:
 			at = q
 	_make_exit_door(at, rng.randi_range(0, 3) * PI * 0.5)
 	G.play("portal", at, -4.0, 0.6)
-
-
-func lit_lamps(c: int) -> Array:
-	return lamps.get(c, []).filter(func(l): return l["lit"] and l["perch"])
-
-
-func _add_lamp(c: int, light: OmniLight3D, glow: Array, perch := true) -> void:
-	if not lamps.has(c):
-		lamps[c] = []
-	lamps[c].append({"light": light, "glow": glow, "lit": true, "perch": perch, "flicker": flicker_lights.has(light)})
-
-
-## k = 1 is full brightness
-func dim_lamp(lamp: Dictionary, k: float) -> void:
-	var light: OmniLight3D = lamp["light"]
-	light.light_energy = float(light.get_meta("base")) * k
-
-
-func _set_lamp(lamp: Dictionary, on: bool) -> void:
-	if lamp["lit"] == on:
-		return
-	lamp["lit"] = on
-	flicker_lights.erase(lamp["light"])
-	if on and lamp["flicker"]:
-		flicker_lights.append(lamp["light"])
-	dim_lamp(lamp, 1.0 if on else 0.0)
-	var dead := StandardMaterial3D.new()
-	dead.albedo_color = Color(0.1, 0.09, 0.08)
-	for g in lamp["glow"]:
-		if on:
-			g.material_override = g.get_meta("lit_mat")
-		else:
-			g.set_meta("lit_mat", g.material_override)
-			g.material_override = dead
-
-
-## Every light in room i goes out, and in the halls either side of it. Only the exit signs stay on.
-func blackout(i: int, on := true) -> void:
-	if on:
-		dark[i] = true
-	else:
-		dark.erase(i)
-	for k in [i - 1, i, i + 1]:
-		for l in lamps.get(k, []):
-			_set_lamp(l, not is_dark(k))
-
-
-func is_dark(i: int) -> bool:
-	return dark.has(i) or (i % 2 == 1 and (dark.has(i - 1) or dark.has(i + 1)))
 
 
 # ---------------------------------------------------------------- layout
@@ -840,7 +789,6 @@ func _lamp(i: int, at: Vector3, energy: float, reach: float) -> void:
 	l.light_energy = energy
 	l.set_meta("base", energy)
 	here.add_child(l)
-	_add_lamp(i, l, glow)
 
 
 # ---------------------------------------------------------------- decoration
@@ -1655,7 +1603,6 @@ func _auditorium(i: int) -> void:
 	sl.position = w["mid"] + n * 2.5 + Vector3(0, 3.5, 0)
 	sl.set_meta("base", sl.light_energy)
 	here.add_child(sl)
-	_add_lamp(i, sl, [scr], false)
 	var r: Rect2i = plan.areas[i]["main"]
 	var depth := float(r.size.x if absf(n.x) > 0.5 else r.size.y)
 	var width := float(r.size.y if absf(n.x) > 0.5 else r.size.x)
@@ -1863,8 +1810,10 @@ func _room_enemies(i: int) -> void:
 	if area > 100 and rng.randf() < MOTH_CHANCE[theme]:
 		var mp = _hidden(i, door, null)
 		if mp != null:
-			G.main.spawn_enemy(Enemy.Kind.MOTH, mp)   # never more than one to a room
-			left -= 1
+			# a little swarm of two or three, roosting together
+			for k in rng.randi_range(2, 3):
+				G.main.spawn_enemy(Enemy.Kind.MOTH, mp + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
+			left -= 2
 	for k in roundi(left * rng.randf_range(0.2, 0.4)):
 		var sp = _hidden(i, door, null)
 		if sp != null:

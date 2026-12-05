@@ -39,17 +39,13 @@ var puff_cd := 0.0
 # dust moth
 const MOTH_SPEED := 2.8
 const MOTH_SWOOP := 5.2      # still under Player.WALK
-const MOTH_EAT := 1.0        # seconds from seeing you to lights out
 const MOTH_WINDUP := 0.55
-var wake_t := 0.0
 var rest := 0.8              # circling time before the next swoop
-var blacked := false
 var eyes: Array = []
-var eye_mat := G.emat(Color(1.0, 0.06, 0.03), 3.0)   # what its eyes turn to in the dark
+var eye_mat := G.emat(Color(1.0, 0.06, 0.03), 3.0)   # what its eyes turn to once it has seen you
 var wings: Array = []        # [pivot, side, phase]
-var home := 0                # area it lives in
-var lamp = null
-var moth_state := "seek"     # seek, cling, dark, windup, swoop
+var roost := Vector3.ZERO    # where it hangs about until it sees you
+var moth_state := "roost"    # roost, circle, windup, swoop
 var moth_t := 0.0
 var swoop_to := Vector3.ZERO
 var bit := false
@@ -82,8 +78,8 @@ func _ready() -> void:
 			_build_moth()
 			hp = 60.0   # always one good shot
 			collision_mask = 1
-			position.y = 2.0
-			home = G.level.area_of(position)
+			position.y = randf_range(1.9, 2.3)
+			roost = position
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -381,8 +377,8 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	move_and_slide()
 
 
-## Sits on a lamp. One second after it sees you the whole room goes black and it comes for you.
-## Shoot it off the lamp in time and none of that happens. Kill it later and the lights come back.
+## Hangs about up near the ceiling with the others. Once one of them sees you they all come:
+## circle you out of reach, wind up, and swoop through where you were standing. Keep moving.
 func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 	moth_t += dt
 	var flap := 9.0
@@ -391,35 +387,20 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 	var target := global_position
 	var spd := MOTH_SPEED
 	var flutter := 1.0
-	if active and not blacked:
-		wake_t += dt
-		for l in G.level.lamps.get(home, []):
-			if l["lit"]:
-				G.level.dim_lamp(l, 0.3 if randf() < wake_t * 0.5 else 1.0)
-		if wake_t >= MOTH_EAT:
-			_black_out()
 	match moth_state:
-		"seek":
-			if lamp == null or not lamp["lit"]:
-				lamp = _nearest_lamp()
-			if lamp != null:
-				target = _perch()
-				if global_position.distance_to(target) < 0.35:
-					_moth_to("cling")
-				elif global_position.distance_to(target) < 1.5:
-					flutter = 0.0
-		"cling":
-			# flat against the lamp, eye spots staring. this is the time to shoot it
-			target = _perch()
-			spd = 1.5
-			flutter = 0.0
-			flap = 30.0 if active else 1.5
-			spread = 0.25 if active else 0.12
-			pitch = PI * 0.5
-		"dark":
-			# circling you, out of reach
+		"roost":
+			target = roost + Vector3(sin(t * 0.7 + seed_v) * 0.4, sin(t * 1.3) * 0.15, cos(t * 0.6 + seed_v) * 0.4)
+			spd = 0.8
+			flutter = 0.15
+			flap = 4.0
+			spread = 0.3
+			if active:
+				_moth_to("circle")
+		"circle":
+			# circling you, out of reach. each one on its own orbit so they don't stack up
 			var a := t * 1.3 + seed_v
-			target = p.global_position + Vector3(cos(a) * 4.0, 2.2, sin(a) * 4.0)
+			var r := 3.5 + fmod(seed_v, 1.5)
+			target = p.global_position + Vector3(cos(a) * r, 2.0 + fmod(seed_v, 0.6), sin(a) * r)
 			spd = 4.5
 			if moth_t > rest and _los(p):
 				G.play("flutter", global_position, 4.0, 1.35)
@@ -444,18 +425,14 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 				bit = true
 				p.take_damage(14.0)
 			if bit or global_position.distance_to(swoop_to) < 0.4 or moth_t > 3.0:
-				rest = randf_range(0.8, 1.6)
-				_moth_to("dark")
-	if moth_state == "dark" and G.level.plan != null:
+				rest = randf_range(1.0, 2.2)
+				_moth_to("circle")
+	if moth_state == "circle" and G.level.plan != null and not _los(p):
 		# no sight of you: come round through the doorways, under the frames
-		if not _los(p):
-			target = G.level.next_waypoint(global_position, p.global_position)
-			target.y = 1.8
-	elif moth_state == "seek" and G.level.area_of(global_position) != home:
-		target = G.level.next_waypoint(global_position, G.level.area_center(home))
+		target = G.level.next_waypoint(global_position, p.global_position)
 		target.y = 1.8
 	squeak_t -= dt
-	if active and squeak_t <= 0.0 and moth_state != "cling":
+	if active and squeak_t <= 0.0:
 		squeak_t = randf_range(0.7, 1.1)
 		G.play("flutter", global_position, -2.0, randf_range(0.85, 1.05))
 	var to := target - global_position
@@ -464,32 +441,15 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
 	velocity = want * ts + knock
 	move_and_slide()
-	if moth_state == "cling":
-		_face(-flat.normalized())
-	elif moth_state in ["windup", "dark"]:
+	if moth_state in ["windup", "circle"]:
 		_face(flat.normalized())
 	else:
 		_face(Vector3(to.x, 0, to.z).normalized())
 	model.rotation.x = lerp_angle(model.rotation.x, pitch, minf(1.0, dt * 5.0))
-	if blacked:
+	if active:
 		eye_mat.emission_energy_multiplier = 9.0 if moth_state in ["windup", "swoop"] else 3.0
 	for w in wings:
 		w[0].rotation.z = w[1] * (0.12 + sin(t * flap - w[2]) * spread)
-
-
-func _black_out() -> void:
-	blacked = true
-	for e in eyes:
-		geo.erase(e)
-		e.material_override = eye_mat
-		e.scale = Vector3.ONE * 1.5
-	lamp = null
-	G.level.blackout(home)
-	G.play("fizzle", global_position, 4.0)
-	G.main.spawn_burst(global_position, Color(0.45, 0.42, 0.36), 10, 2.0)
-	G.main.hud.flash_msg("lights out. it's still in here.")
-	rest = 0.8
-	_moth_to("dark")
 
 
 func _moth_to(s: String) -> void:
@@ -497,20 +457,14 @@ func _moth_to(s: String) -> void:
 	moth_t = 0.0
 
 
-## Just behind the lamp as you see it, so the light falls on its wings.
-func _perch() -> Vector3:
-	var l: Vector3 = lamp["light"].global_position
-	var away: Vector3 = l - G.player.global_position
-	away.y = 0.0
-	return l + away.normalized() * 0.5 + Vector3(0, -0.3, 0)
-
-
-func _nearest_lamp():
-	var best = null
-	for l in G.level.lit_lamps(home):
-		if best == null or global_position.distance_to(l["light"].global_position) < global_position.distance_to(best["light"].global_position):
-			best = l
-	return best
+## Its eyes light up red, and the rest of the roost comes with it.
+func _moth_wake(stagger: float) -> void:
+	active = true
+	rest = 0.6 + stagger
+	for e in eyes:
+		geo.erase(e)
+		e.material_override = eye_mat
+		e.scale = Vector3.ONE * 1.5
 
 
 func _shoot(p, from: Vector3, spd: float) -> void:
@@ -542,6 +496,12 @@ func _wake() -> void:
 	active = true
 	if kind == Kind.MOTH:
 		G.play("flutter", global_position, 4.0, 1.5)
+		_moth_wake(0.0)
+		var late := 0.0
+		for e in G.main.enemies:
+			if e != self and e.kind == Kind.MOTH and not e.active and e.global_position.distance_to(global_position) < 5.0:
+				late += 0.7
+				e._moth_wake(late)
 	if kind == Kind.RAT:
 		startle = STARTLE
 		G.play("squeak", global_position, 0.0, 1.3)
@@ -585,6 +545,8 @@ func take_damage(d: float, dir: Vector3) -> void:
 		return
 	hp -= d
 	flash = 1.0
+	if kind == Kind.MOTH and not active:
+		_wake()   # shot before it saw you: the whole roost comes
 	active = true
 	var k := Vector3(dir.x, 0, dir.z)
 	if k.length() > 0.01:
@@ -597,12 +559,6 @@ func take_damage(d: float, dir: Vector3) -> void:
 
 func die() -> void:
 	dying = true
-	if kind == Kind.MOTH:
-		for l in G.level.lamps.get(home, []):
-			if l["lit"]:
-				G.level.dim_lamp(l, 1.0)
-		if blacked:
-			G.level.blackout(home, false)   # lights come back
 	G.kills += 1
 	G.main.enemies.erase(self)
 	G.play("death", global_position, 0.0, randf_range(0.8, 1.2))
