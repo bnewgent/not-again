@@ -389,7 +389,7 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	_face(flat.normalized())
 	if sees and shoot_cd <= 0.0:
 		shoot_cd = randf_range(1.6, 2.6)
-		_shoot(p, global_position + Vector3(0, STEM_H + 0.17, 0), 9.0)
+		_shoot(p, global_position + Vector3(0, STEM_H + 0.17, 0), 18.0)
 	velocity = Vector3(0, velocity.y - 20.0 * dt, 0)
 	move_and_slide()
 

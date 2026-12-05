@@ -545,7 +545,7 @@ func _spit(p) -> void:
 		var s := Spore.new()
 		G.main.world.add_child(s)
 		s.global_position = from
-		s.vel = aim.normalized().rotated(Vector3.UP, (i - (caps.size() - 1) * 0.5) * 0.17) * 7.5
+		s.vel = aim.normalized().rotated(Vector3.UP, (i - (caps.size() - 1) * 0.5) * 0.17) * 15.0
 	G.play("spore", global_position + Vector3(0, 4, 0), 4.0, 0.6)
 
 
