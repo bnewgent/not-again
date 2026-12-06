@@ -494,6 +494,9 @@ func _start_shot() -> void:
 			if n.kind == "rat":
 				n.state = "idle"
 				n.held.visible = false
+	if "--bullets" in args:   # a few dropped rounds just out of grabbing range
+		for k in 5:
+			spawn_bullet_pickup(player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3((k - 2) * 0.9, 0.3, -4.5 - k * 0.4), Vector3.ZERO)
 	if "--moths" in args:   # a roost of three a little way ahead of you
 		peace = false
 		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
@@ -536,6 +539,9 @@ func _shot_tick() -> void:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
 	if "--shiftsim" in OS.get_cmdline_user_args():
 		_shift_sim()
+	if "--bosstest" in OS.get_cmdline_user_args() and boss != null:
+		_boss_test()
+		return
 	if "--ratsim" in OS.get_cmdline_user_args():
 		_rat_sim()
 		return
@@ -585,6 +591,20 @@ func _shot_tick() -> void:
 		print("[Pass] saved screenshot to ", shot_path)
 		get_tree().quit()
 
+
+var boss_taken := 0.0
+var boss_states := {}
+
+## Test: stand still in the cellar for 30 s. How much does the boss hurt you, and how?
+func _boss_test() -> void:
+	boss_taken += 100.0 - player.hp
+	player.hp = 100.0
+	boss_states[boss.state] = true
+	if shot_frames % 120 == 0:
+		print("[Info] t=%.0fs boss %s, %.1f m away, damage so far %.0f" % [shot_frames / 60.0, boss.state, Vector2(boss.global_position.x - player.global_position.x, boss.global_position.z - player.global_position.z).length(), boss_taken])
+	if shot_frames == 60 * 30:
+		print("[Info] 30 s standing still: %.0f damage, states seen %s" % [boss_taken, str(boss_states.keys())])
+		get_tree().quit()
 
 var rat_last := {}
 var rat_stuck := {}

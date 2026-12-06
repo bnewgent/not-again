@@ -2,7 +2,8 @@ extends RigidBody3D
 class_name BulletPickup
 ## A spent heavy bullet lying around. Walk near it to grab it.
 
-const TINK_EVERY := 5.0
+const TINK_EVERY := 3.0
+const NEG := preload("res://shaders/photoneg.gdshader")
 
 var t := 0.0
 var tink_t := TINK_EVERY * randf_range(0.6, 1.0)   # so a pile of them does not tink in unison
@@ -31,6 +32,19 @@ func _ready() -> void:
 	mesh.rotation.z = PI * 0.5
 	mesh.material_override = G.emat(Color(1.0, 0.72, 0.3), 1.3)
 	add_child(mesh)
+	# pulses the world behind it into a negative, so it still reads when everything else is neon
+	var shell := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.26
+	sm.height = 0.52
+	sm.radial_segments = 16
+	sm.rings = 8
+	shell.mesh = sm
+	var neg := ShaderMaterial.new()
+	neg.shader = NEG
+	shell.material_override = neg
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shell)
 	light = OmniLight3D.new()
 	light.light_color = Color(1.0, 0.7, 0.3)
 	light.light_energy = 0.5

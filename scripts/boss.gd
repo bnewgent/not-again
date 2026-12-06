@@ -8,25 +8,29 @@ const GLITCH := preload("res://shaders/glitch.gdshader")
 const FUNGUS := preload("res://shaders/fungus.gdshader")
 
 const TITLE := "FUNGAL ROACH BEHEMOTH"
-const WALK := 1.7
-const TURN := 0.55
+const WALK := 3.6
+const CHARGE := 5.2         # when you're far off. still under your walk speed, so you can kite it, barely
+const TURN := 1.2
 const STAND := 2.35
-const ROAM := 10.0          # stays this close to the middle, so the edges are cover
+const ROAM := 17.0          # the whole cellar: there is nowhere to stand and shoot for free
 const FEMUR := 2.4
 const TIBIA := 3.2
 const BITE_REACH := 4.3
 const BITE_WINDUP := 0.9
 const SPIT_WINDUP := 1.0
+const STOMP_WINDUP := 0.75
+const STOMP_REACH := 7.5
 
 var arena := Vector3.ZERO
 var awake := false
 var dead := false
-var state := "sleep"        # sleep, rise, walk, bite_wind, bite, spit_wind, stagger, dead
+var state := "sleep"        # sleep, rise, walk, bite_wind, bite, spit_wind, stomp_wind, stomp, stagger, dead
 var st := 0.0
 var t := 0.0
 var bite_cd := 1.5
-var spit_cd := 4.0
-var brood_cd := 7.0
+var spit_cd := 0.6
+var stomp_cd := 1.5
+var brood_cd := 0.3
 var crush_cd := 0.0
 var total := 1.0
 var told_shell := false
@@ -421,22 +425,26 @@ func _physics_process(delta: float) -> void:
 		"sleep":
 			stand = 1.0 + sin(t * 1.2) * 0.05
 			want_jaw = -0.1
-			if not G.main.peace or to.length() < 15.0:
+			if t > 0.2:   # it was waiting for you
 				_wake()
 		"rise":
 			want_jaw = 0.7
-			if st > 2.2:
+			if st > 0.8:
 				_to("walk")
 		"walk":
 			bite_cd -= dt
 			spit_cd -= dt
 			brood_cd -= dt
+			stomp_cd -= dt
 			_turn(ang, TURN * dt)
-			if to.length() > 6.5 and absf(ang) < 0.9:
-				_step(WALK * dt)
+			if to.length() > 4.5 and absf(ang) < 1.2:
+				_step((CHARGE if to.length() > 14.0 else WALK) * dt)
 			if bite_cd <= 0.0 and _in_jaws(p, 0.2):
 				G.play("screech", head.global_position, -8.0, 1.5)
 				_to("bite_wind")
+			elif stomp_cd <= 0.0 and to.length() < STOMP_REACH - 1.0:
+				G.play("screech", head.global_position, -4.0, 0.7)
+				_to("stomp_wind")
 			elif spit_cd <= 0.0 and not living("cap").is_empty():
 				_to("spit_wind")
 			elif brood_cd <= 0.0:
@@ -451,20 +459,32 @@ func _physics_process(delta: float) -> void:
 				G.play("chomp", head.global_position, 2.0)
 				G.main.shake(0.35)
 				if _in_jaws(p, 0.0):
-					p.take_damage(20.0)
+					p.take_damage(30.0)
 				_to("bite")
 		"bite":
 			want_jaw = -0.35
 			want_head = -0.8
 			stand = STAND - 0.35
 			if st > 0.7:
-				bite_cd = 2.4
+				bite_cd = 1.5
+				_to("walk")
+		"stomp_wind":
+			# rears up on its legs. anywhere near it is about to be a bad place to be
+			stand = STAND + 1.1 * clampf(st / STOMP_WINDUP, 0.0, 1.0)
+			want_jaw = 0.6
+			if st > STOMP_WINDUP:
+				_stomp(p, to)
+				_to("stomp")
+		"stomp":
+			stand = STAND - 0.6
+			if st > 0.6:
+				stomp_cd = 2.4
 				_to("walk")
 		"spit_wind":
 			squash = clampf(st / SPIT_WINDUP, 0.0, 1.0)
 			if st > SPIT_WINDUP:
 				_spit(p)
-				spit_cd = 6.0
+				spit_cd = 2.0
 				_to("walk")
 		"stagger":
 			want_jaw = 0.9
@@ -481,7 +501,7 @@ func _physics_process(delta: float) -> void:
 				G.main.hud.flash_msg("it stops moving. there's a door now.")
 	if awake and not dead:
 		_crush(p, to, dt)
-	var rate := 1.6 if state in ["rise", "dead"] else 7.0
+	var rate := 1.6 if state in ["rise", "dead"] else (30.0 if state == "stomp" else 7.0)
 	body.position.y = lerpf(body.position.y, stand + (sin(t * 3.0) * 0.06 if awake and not dead else 0.0), minf(1.0, dt * rate))
 	body.rotation.z = lerpf(body.rotation.z, 0.2 if dead else sin(t * 1.5) * 0.025, minf(1.0, dt * 2.0))
 	body.rotation.x = flinch * 0.06
@@ -537,25 +557,37 @@ func _crush(p, to: Vector3, dt: float) -> void:
 		G.play("stomp", p.global_position, 0.0, 0.8)
 
 
+## Slams down. Everything around it takes it.
+func _stomp(p, to: Vector3) -> void:
+	G.play("stomp", global_position, 6.0, 0.5)
+	G.main.shake(0.8)
+	G.main.spawn_burst(global_position + Vector3(0, 0.3, 0), Color(0.45, 0.35, 0.25), 24, 9.0)
+	if to.length() < STOMP_REACH:
+		p.take_damage(22.0)
+		var away := to.normalized() if to.length() > 0.1 else global_transform.basis.x
+		p.velocity += away * 14.0 + Vector3(0, 4.0, 0)
+
+
 func _spit(p) -> void:
 	var caps := living("cap")
 	for i in caps.size():
 		var from: Vector3 = caps[i].global_position + Vector3(0, 0.3, 0)
 		var aim: Vector3 = p.global_position + Vector3(0, 1.1, 0) - from
-		var s := Spore.new()
-		G.main.world.add_child(s)
-		s.global_position = from
-		s.vel = aim.normalized().rotated(Vector3.UP, (i - (caps.size() - 1) * 0.5) * 0.17) * 15.0
+		for k in 2:   # two from every cap: the air fills up
+			var s := Spore.new()
+			G.main.world.add_child(s)
+			s.global_position = from
+			s.vel = aim.normalized().rotated(Vector3.UP, (i - (caps.size() - 1) * 0.5) * 0.17 + (k - 0.5) * 0.12) * 15.0
 	G.play("spore", global_position + Vector3(0, 4, 0), 4.0, 0.6)
 
 
 func _brood() -> void:
-	brood_cd = 11.0
+	brood_cd = 6.0
 	var alive := 0
 	for e in G.main.enemies:
 		if e.kind == Enemy.Kind.ROACH:
 			alive += 1
-	for i in mini(2, 4 - alive):
-		var at := to_global(Vector3(-0.8 + i * 1.6, 0, 3.8))
+	for i in mini(3, 7 - alive):
+		var at := to_global(Vector3(-1.6 + i * 1.6, 0, 3.8))
 		G.main.spawn_enemy(Enemy.Kind.ROACH, Vector3(at.x, 0.1, at.z))
 		G.main.enemies[-1].active = true

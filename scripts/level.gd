@@ -188,7 +188,7 @@ func _build_cellar() -> void:
 	G.main.spawn_pickup("shroom", Vector3(11, 0, -5))
 	var boss := BOSS.new()
 	boss.arena = mid
-	boss.position = mid + Vector3(0, 0, -8)
+	boss.position = mid + Vector3(0, 0, 8)   # right by the way in. it's on you as soon as you land
 	boss.rotation.y = PI
 	G.main.world.add_child(boss)
 
