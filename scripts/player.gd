@@ -36,6 +36,7 @@ var bat_cd := 0.0
 var bat_t := -1.0
 var bat_hit_done := false
 var huffing := false
+var huff_held := 0.0      # real seconds of this huff, for bullet time
 var trapped := 0.0       # seconds left with your leg in a bear trap
 var trapped_at := Vector3.ZERO
 var bot_wish := Vector3.ZERO   # test runs only: walk this way instead of reading keys
@@ -216,6 +217,7 @@ func _physics_process(delta: float) -> void:
 
 func _update_huff(delta: float, blocked: bool) -> void:
 	huffing = G.held("huff") and not blocked and can_charge > 0.0
+	huff_held = huff_held + delta / maxf(Engine.time_scale, 0.01) if huffing else 0.0
 	if huffing:
 		# slow and steady, so you can stop where you like. a full can is ~9.5 s and still worth
 		# the same as it always was (enough to overdose), it just takes longer to get there

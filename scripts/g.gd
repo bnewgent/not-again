@@ -19,7 +19,12 @@ var binds := {}        # action -> {"keys": [...], "buttons": [...]}, filled by 
 ## Is any key/button bound to this action physically held right now?
 ## Reads raw key/button state, so a held modifier (like Shift) can never stop
 ## another action from registering the way modifier-matching in the action map can.
+var held_override := {}   # test runs press buttons through this
+
+
 func held(action: String) -> bool:
+	if held_override.has(action):
+		return held_override[action]
 	var b = binds.get(action)
 	if b == null:
 		return Input.is_action_pressed(action)

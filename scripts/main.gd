@@ -106,8 +106,12 @@ func _setup_audio() -> void:
 	reverb.room_size = 0.85
 	reverb.wet = 0.05
 	AudioServer.add_bus_effect(0, reverb)
-	phaser = AudioEffectPhaser.new()
-	phaser.depth = 1.0
+	phaser = AudioEffectPhaser.new()   # a faint slow swirl while you trip. it used to be a siren
+	phaser.depth = 0.3
+	phaser.feedback = 0.15
+	phaser.rate_hz = 0.12
+	phaser.range_min_hz = 300.0
+	phaser.range_max_hz = 1600.0
 	AudioServer.add_bus_effect(0, phaser)
 	AudioServer.set_bus_effect_enabled(0, 2, false)
 	music = AudioStreamPlayer.new()
@@ -397,9 +401,15 @@ func _process(delta: float) -> void:
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
 	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * (0.35 if player.huffing else 1.0)
-	reverb.wet = 0.05 + 0.45 * f
+	# bullet time: the longer you hold the can to your face, the slower the world gets
+	var real_dt := delta / maxf(Engine.time_scale, 0.01)
+	var slow := lerpf(1.0, 0.3, clampf(player.huff_held / 5.0, 0.0, 1.0)) if player.huffing and G.state == "play" and not player.dead else 1.0
+	Engine.time_scale = move_toward(Engine.time_scale, slow, real_dt * (0.6 if slow < Engine.time_scale else 2.5))
+	var bt := (1.0 - Engine.time_scale) / 0.7
+	reverb.wet = 0.09 + 0.45 * f + 0.3 * bt
+	reverb.room_size = 0.85 + 0.12 * bt
 	AudioServer.set_bus_effect_enabled(0, 2, tr > 0.08)
-	phaser.depth = clampf(1.0 + tr * 3.0, 0.1, 4.0)
+	phaser.depth = 0.2 + tr * 0.8
 
 	if shot_path != "":
 		_shot_tick()
@@ -567,6 +577,12 @@ func _shot_tick() -> void:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
 	if "--shiftsim" in OS.get_cmdline_user_args():
 		_shift_sim()
+	if "--hufftime" in OS.get_cmdline_user_args():   # hold the can up for 6 s, then let go
+		G.held_override = {"huff": shot_frames < 360}
+		if shot_frames % 60 == 0:
+			print("[Info] real %.0fs: time scale %.2f, fumes %.2f, reverb %.2f" % [shot_frames / 60.0, Engine.time_scale, G.fumes, reverb.wet])
+		if shot_frames >= 540:
+			get_tree().quit()
 	if hit_kind != "":
 		_hit_count()
 	if "--bosstest" in OS.get_cmdline_user_args() and boss != null:

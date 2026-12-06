@@ -459,7 +459,7 @@ func _physics_process(delta: float) -> void:
 				G.play("chomp", head.global_position, 2.0)
 				G.main.shake(0.35)
 				if _in_jaws(p, 0.0):
-					p.take_damage(30.0)
+					p.take_damage(999.0)   # it bites, you die
 				_to("bite")
 		"bite":
 			want_jaw = -0.35
