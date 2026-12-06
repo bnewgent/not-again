@@ -1,6 +1,7 @@
 extends Node3D
 class_name Bullet
 ## A heavy bullet. Hits hard, then drops on the floor so you can go get it back.
+const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
 
 const BOSS_PART := preload("res://scripts/boss_part.gd")
 
@@ -49,6 +50,10 @@ func _physics_process(delta: float) -> void:
 		if col is Enemy:
 			col.hit_shape(hit["shape"], dmg, vel.normalized())
 			_drop(hp - vel.normalized() * 0.4, Vector3.UP * 2.0)
+			return
+		if col is BEAR_TRAP:
+			col.take_damage(dmg, vel.normalized())
+			_drop(hp + Vector3.UP * 0.2, Vector3.UP * 2.0)
 			return
 		if col is BOSS_PART:
 			col.take_damage(dmg, vel.normalized())

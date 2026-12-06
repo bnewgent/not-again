@@ -1,5 +1,6 @@
 extends Node
 ## NOT AGAIN - game manager. Builds everything in code.
+const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
 
 const POST := preload("res://shaders/postfx.gdshader")
 const MUSIC_ON := false   # off for now
@@ -494,6 +495,20 @@ func _start_shot() -> void:
 			if n.kind == "rat":
 				n.state = "idle"
 				n.held.visible = false
+	if "--count-traps" in args:
+		var n := 0
+		for c in level.find_children("*", "StaticBody3D", true, false):
+			if c.get_script() == BEAR_TRAP:
+				n += 1
+		print("[Info] floor %d: %d bear traps" % [G.floor_num, n])
+	if "--traps" in args:   # three open traps just ahead, one rat walking into one
+		var fw := Basis(Vector3.UP, shot_yaw)
+		for k in 3:
+			var bt := BEAR_TRAP.new()
+			world.add_child(bt)
+			bt.global_position = player.global_position * Vector3(1, 0, 1) + fw * Vector3((k - 1) * 1.1, 0, -3.0 - absf(k - 1) * 0.6)
+		if "--trapwalk" in args:
+			player.bot_wish = fw * Vector3(0, 0, -1)
 	if "--bullets" in args:   # a few dropped rounds just out of grabbing range
 		for k in 5:
 			spawn_bullet_pickup(player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3((k - 2) * 0.9, 0.3, -4.5 - k * 0.4), Vector3.ZERO)
@@ -548,6 +563,10 @@ func _shot_tick() -> void:
 	if "--walk" in OS.get_cmdline_user_args():
 		_walk_bot()
 		return
+	if "--trapwalk" in OS.get_cmdline_user_args() and shot_frames in [30, 90, 150, 200]:
+		print("[Info] t=%.1fs hp %.0f, trapped %.1f s, pos %s" % [shot_frames / 60.0, player.hp, player.trapped, str(player.global_position.snapped(Vector3.ONE * 0.1))])
+		if shot_frames == 200:
+			player.bot_wish = Vector3.ZERO
 	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
 		var st := []
 		for e in enemies:

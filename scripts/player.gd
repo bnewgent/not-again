@@ -36,6 +36,8 @@ var bat_cd := 0.0
 var bat_t := -1.0
 var bat_hit_done := false
 var huffing := false
+var trapped := 0.0       # seconds left with your leg in a bear trap
+var trapped_at := Vector3.ZERO
 var bot_wish := Vector3.ZERO   # test runs only: walk this way instead of reading keys
 var huff_snd_t := 0.0
 var hurt_flash := 0.0
@@ -170,6 +172,13 @@ func _physics_process(delta: float) -> void:
 	if G.fumes > 0.4:
 		wish = wish.rotated(Vector3.UP, sin(Time.get_ticks_msec() * 0.0013) * 0.4 * (G.fumes - 0.4))
 	var spd := WALK
+	if trapped > 0.0:
+		trapped -= delta
+		wish = Vector3.ZERO
+		velocity.x = 0.0
+		velocity.z = 0.0
+		global_position.x = trapped_at.x
+		global_position.z = trapped_at.z
 	if huffing:
 		spd *= 0.55
 	var accel := 60.0 if is_on_floor() else 18.0
@@ -177,7 +186,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, wish.z * spd, accel * delta)
 	if not is_on_floor():
 		velocity.y -= GRAV * delta
-	elif pressed_now("jump") and not blocked:
+	elif pressed_now("jump") and not blocked and trapped <= 0.0:
 		velocity.y = JUMP
 	move_and_slide()
 
@@ -380,6 +389,12 @@ func _bat_hit() -> void:
 	if hit_any:
 		G.play("bonk")
 		G.main.shake(0.2)
+
+
+## Stepped in a bear trap: you're stuck there a while. You can still look and shoot.
+func trap(t: Node3D) -> void:
+	trapped = t.HOLD
+	trapped_at = Vector3(t.global_position.x, global_position.y, t.global_position.z)
 
 
 func take_damage(amount: float, silent := false) -> void:

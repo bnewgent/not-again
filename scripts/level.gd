@@ -1,6 +1,7 @@
 extends Node3D
 class_name Level
 ## Builds a floor from its plan (layout.gd) and dresses it per theme. The cellar is the boss arena.
+const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
 
 const S := 16.0      # boss arena is 3 x 3 of these
 const T := 0.5       # wall thickness
@@ -1767,6 +1768,7 @@ func _spawn_contents() -> void:
 			_hall_enemies(i)
 			continue
 		_room_enemies(i)
+		_bear_traps(i)
 		for k in maxi(1, roundi(_size_k(i))):
 			var kinds := {"paint": 0.4, "shroom": 0.4, "ammo": 0.015}   # ammo basically never: go get your bullets back
 			for q in kinds.keys():
@@ -1774,6 +1776,25 @@ func _spawn_contents() -> void:
 					var ps = _spot(i, 0.4, true)
 					if ps != null:
 						G.main.spawn_pickup(q, ps)
+
+
+## Now and then a bear trap, open on the floor. Not in the first room, and more the deeper you go.
+func _bear_traps(i: int) -> void:
+	if i < 2 or theme == "cellar":
+		return
+	var n := 0
+	for k in maxi(1, roundi(_size_k(i))):
+		if rng.randf() < 0.25 + 0.05 * floor_num:
+			n += 1
+	for k in n:
+		var p = _spot(i, 0.45, rng.randf() < 0.5)   # half of them right where you'd walk
+		if p == null:
+			continue
+		var bt := BEAR_TRAP.new()
+		bt.position = Vector3(p.x, 0.0, p.z)
+		bt.rotation.y = rng.randf() * TAU
+		here.add_child(bt)
+		_reserve(i, _rect_at(p, 0.45))
 
 
 ## One waiting past a corner, or in a niche. Never a crowd: there's no room to dodge in here.
