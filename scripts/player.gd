@@ -212,7 +212,7 @@ func _update_huff(delta: float, blocked: bool) -> void:
 		# the same as it always was (enough to overdose), it just takes longer to get there
 		can_charge = maxf(0.0, can_charge - 10.5 * delta)
 		G.fumes = minf(1.0, G.fumes + 0.15 * delta)
-		G.trip = minf(1.0, G.trip + 0.03 * delta)   # a faint nudge toward the shroom trip: a whole can is about one shroom
+		G.trip = minf(1.0, G.trip + 0.1 * delta)   # a few seconds of huffing is about a shroom; a couple of breathers between bursts gets you to a full trip
 		hp = minf(max_hp, hp + 11.0 * delta)
 		huff_snd_t -= delta
 		if huff_snd_t <= 0.0:
