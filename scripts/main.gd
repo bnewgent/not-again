@@ -495,6 +495,19 @@ func _start_shot() -> void:
 			if n.kind == "rat":
 				n.state = "idle"
 				n.held.visible = false
+	for a in args:
+		if a.begins_with("--hitcount="):   # one of these right by you. how many hits until you die?
+			peace = false
+			hit_kind = a.substr(11)
+			for e in enemies.duplicate():
+				e.queue_free()
+			enemies.clear()
+			var k: int = {"rat": Enemy.Kind.RAT, "moth": Enemy.Kind.MOTH, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH}[hit_kind]
+			var at: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -5.0)
+			spawn_enemy(k, Vector3(at.x, 0.1 if k != Enemy.Kind.MOTH else 2.5, at.z))
+			enemies[-1].active = true
+			if k == Enemy.Kind.MOTH:
+				enemies[-1]._moth_wake(0.0)
 	if "--count-traps" in args:
 		var n := 0
 		for c in level.find_children("*", "StaticBody3D", true, false):
@@ -554,6 +567,8 @@ func _shot_tick() -> void:
 			print("[Info] after load: chamber=", player.chamber, " pocket=", player.pocket, " open=", player.cyl_open)
 	if "--shiftsim" in OS.get_cmdline_user_args():
 		_shift_sim()
+	if hit_kind != "":
+		_hit_count()
 	if "--bosstest" in OS.get_cmdline_user_args() and boss != null:
 		_boss_test()
 		return
@@ -610,6 +625,23 @@ func _shot_tick() -> void:
 		print("[Pass] saved screenshot to ", shot_path)
 		get_tree().quit()
 
+
+var hit_kind := ""
+var hit_last := 100.0
+var hit_n := 0
+
+## Test: count the hits it takes to kill you.
+func _hit_count() -> void:
+	if player.hp < hit_last - 0.5:
+		hit_n += 1
+		print("[Info] hit %d: -%.0f, %.0f hp left" % [hit_n, hit_last - player.hp, player.hp])
+	hit_last = player.hp
+	if player.dead or player.hp <= 0.0:
+		print("[Info] %s killed you in %d hits, %.1f s" % [hit_kind, hit_n, shot_frames / 60.0])
+		get_tree().quit()
+	elif shot_frames > 60 * 60:
+		print("[Info] %s: still alive after 60 s, %d hits, %.0f hp" % [hit_kind, hit_n, player.hp])
+		get_tree().quit()
 
 var boss_taken := 0.0
 var boss_states := {}

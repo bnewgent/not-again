@@ -25,7 +25,7 @@ var t := 0.0
 var seed_v := 0.0
 var squeak_t := 0.0
 var dying := false
-var bite := 10.0
+var bite := 17.0           # six of anything and you're done
 var startle := 0.0           # the beat between a rat seeing you and rushing you
 
 const STARTLE := 0.35
@@ -74,7 +74,7 @@ func _ready() -> void:
 			_build_roach()
 			hp = 20.0 * mult
 			speed = 4.4
-			bite = 5.0
+			bite = 10.0
 			flank = 0.0
 		Kind.MOTH:
 			_build_moth()
@@ -440,7 +440,7 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 			flutter = 0.0
 			if not bit and global_position.distance_to(p.global_position + Vector3(0, 1.1, 0)) < 1.2:
 				bit = true
-				p.take_damage(14.0)
+				p.take_damage(17.0)
 			if bit or global_position.distance_to(swoop_to) < 0.4 or moth_t > 3.0:
 				rest = randf_range(1.0, 2.2)
 				_moth_to("circle")
