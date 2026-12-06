@@ -30,13 +30,13 @@ func _ready() -> void:
 	cm.height = 0.26
 	mesh.mesh = cm
 	mesh.rotation.z = PI * 0.5
-	mesh.material_override = G.emat(Color(1.0, 0.72, 0.3), 1.3)
+	mesh.material_override = G.emat(Color(1.0, 0.72, 0.3), 0.5)
 	add_child(mesh)
-	# pulses the world behind it into a negative, so it still reads when everything else is neon
+	# everything around it pulses into a photo negative, so it still reads when everything else is neon
 	var shell := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.26
-	sm.height = 0.52
+	sm.radius = 1.4
+	sm.height = 2.8
 	sm.radial_segments = 16
 	sm.rings = 8
 	shell.mesh = sm
@@ -47,7 +47,7 @@ func _ready() -> void:
 	add_child(shell)
 	light = OmniLight3D.new()
 	light.light_color = Color(1.0, 0.7, 0.3)
-	light.light_energy = 0.5
+	light.light_energy = 0.25
 	light.omni_range = 3.4
 	light.position.y = 0.3
 	add_child(light)
@@ -55,7 +55,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	t += delta
-	light.light_energy = 0.6 + sin(t * 5.0) * 0.25 + G.fumes * 1.2
+	light.light_energy = 0.25
 	var p = G.player
 	if p == null or p.dead or G.state != "play":
 		return
