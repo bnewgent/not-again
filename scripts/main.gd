@@ -24,6 +24,10 @@ var input_block := 0.0
 var peace := true
 var lowpass: AudioEffectLowPassFilter
 var reverb: AudioEffectReverb
+var huff_mix := 0.0       # 0..1, eases in and out with the huff
+var reverb_mix := 0.04
+var slow_hold := 0.0      # seconds bullet time still hangs on after you stop huffing
+var slow_target := 1.0
 var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
 var base_ambient := 0.35
@@ -104,7 +108,7 @@ func _setup_audio() -> void:
 	AudioServer.add_bus_effect(0, lowpass)
 	reverb = AudioEffectReverb.new()
 	reverb.room_size = 0.85
-	reverb.wet = 0.05
+	reverb.wet = 0.04
 	AudioServer.add_bus_effect(0, reverb)
 	phaser = AudioEffectPhaser.new()   # a faint slow swirl while you trip. it used to be a siren
 	phaser.depth = 0.3
@@ -400,14 +404,29 @@ func _process(delta: float) -> void:
 	env.glow_intensity = 0.9 + f * 0.8
 
 	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
-	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * (0.35 if player.huffing else 1.0)
-	# bullet time: the longer you hold the can to your face, the slower the world gets
 	var real_dt := delta / maxf(Engine.time_scale, 0.01)
-	var slow := lerpf(1.0, 0.3, clampf(player.huff_held / 5.0, 0.0, 1.0)) if player.huffing and G.state == "play" and not player.dead else 1.0
-	Engine.time_scale = move_toward(Engine.time_scale, slow, real_dt * (0.6 if slow < Engine.time_scale else 2.5))
+	# smoothed in and out, so starting and stopping a huff fades instead of switching
+	huff_mix = move_toward(huff_mix, 1.0 if player.huffing and G.state == "play" else 0.0, real_dt * 1.4)
+	# eased, and in octaves rather than hertz, so the muffle glides instead of snapping
+	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * pow(0.35, smoothstep(0.0, 1.0, huff_mix))
+	# bullet time: the longer you hold the can to your face, the slower the world gets
+	# bullet time: the longer you hold the can to your face, the slower the world gets.
+	# let go and it hangs on for a bit (up to a second, for a full 5 s huff) before it comes back
+	var live: bool = G.state == "play" and not player.dead
+	if player.huffing and live:
+		slow_hold = minf(1.0, player.huff_held / 5.0)
+		slow_target = lerpf(1.0, 0.3, slow_hold)
+	elif slow_hold > 0.0 and live:
+		slow_hold = maxf(0.0, slow_hold - real_dt)
+		if slow_hold <= 0.0:
+			slow_target = 1.0
+	else:
+		slow_target = 1.0
+	Engine.time_scale = move_toward(Engine.time_scale, slow_target, real_dt * (0.6 if slow_target < Engine.time_scale else 1.2))
 	var bt := (1.0 - Engine.time_scale) / 0.7
-	reverb.wet = 0.09 + 0.45 * f + 0.3 * bt
-	reverb.room_size = 0.85 + 0.12 * bt
+	reverb_mix = lerpf(reverb_mix, 0.04 + 0.2 * f + 0.22 * bt, minf(1.0, real_dt * 4.0))
+	reverb.wet = reverb_mix
+	reverb.room_size = 0.8 + 0.12 * bt
 	AudioServer.set_bus_effect_enabled(0, 2, tr > 0.08)
 	phaser.depth = 0.2 + tr * 0.8
 
@@ -579,8 +598,8 @@ func _shot_tick() -> void:
 		_shift_sim()
 	if "--hufftime" in OS.get_cmdline_user_args():   # hold the can up for 6 s, then let go
 		G.held_override = {"huff": shot_frames < 360}
-		if shot_frames % 60 == 0:
-			print("[Info] real %.0fs: time scale %.2f, fumes %.2f, reverb %.2f" % [shot_frames / 60.0, Engine.time_scale, G.fumes, reverb.wet])
+		if shot_frames % 15 == 0 and shot_frames >= 330 and shot_frames <= 480 or shot_frames % 60 == 0:
+			print("[Info] real %.2fs: time scale %.2f, reverb %.2f, lowpass %.0f" % [shot_frames / 60.0, Engine.time_scale, reverb.wet, lowpass.cutoff_hz])
 		if shot_frames >= 540:
 			get_tree().quit()
 	if hit_kind != "":
