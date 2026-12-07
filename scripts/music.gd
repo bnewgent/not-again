@@ -2,6 +2,7 @@ extends Node
 ## Adaptive soundtrack. One looping track split into stems (drums, bass, keys, lead) that play in lockstep;
 ## the game turns each one up or down from what's going on:
 ##   title          keys only
+##   first room     keys, a little bass
 ##   exploring      keys, bass, the drums low
 ##   something has seen you (or the boss is up)   everything but the lead, full
 ##   high (fumes / trip) while fighting, or the boss   the lead comes in
@@ -22,7 +23,7 @@ var vol := {}         # stem -> current 0..1
 var target := {}      # stem -> where it's heading
 var fight_t := 0.0
 var last_beat := -1
-var force := ""       # test runs: "title", "explore", "fight", "high", "dead"
+var force := ""       # test runs: "title", "calm", "explore", "fight", "high", "dead"
 var log_t := -1.0
 
 
@@ -90,6 +91,8 @@ func state() -> String:
 		return "high"
 	if fight_t > 0.0:
 		return "high" if high else "fight"
+	if G.main.peace:   # the first room of a floor, before anything's stirred
+		return "calm"
 	return "explore"
 
 
@@ -112,6 +115,7 @@ func _process(delta: float) -> void:
 		fight_t = FIGHT_HOLD if _awake_enemy_near() else maxf(0.0, fight_t - real_dt)
 	var want: Dictionary = {
 		"title":   {"drums": 0.0, "bass": 0.0, "keys": 0.8, "lead": 0.0},
+		"calm":    {"drums": 0.0, "bass": 0.3, "keys": 0.75, "lead": 0.0},
 		"explore": {"drums": 0.35, "bass": 0.7, "keys": 0.85, "lead": 0.0},
 		"fight":   {"drums": 1.0, "bass": 1.0, "keys": 1.0, "lead": 0.0},
 		"high":    {"drums": 1.0, "bass": 1.0, "keys": 1.0, "lead": 1.0},

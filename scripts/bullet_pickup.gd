@@ -2,7 +2,7 @@ extends RigidBody3D
 class_name BulletPickup
 ## A spent heavy bullet lying around. Walk near it to grab it.
 
-const TINK_EVERY := 3.0
+const TINK_EVERY := 2.0
 const NEG := preload("res://shaders/photoneg.gdshader")
 
 var t := 0.0
@@ -35,8 +35,8 @@ func _ready() -> void:
 	# pulses the world behind it into a negative, so it still reads when everything else is neon
 	var shell := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.26
-	sm.height = 0.52
+	sm.radius = 0.3
+	sm.height = 0.6
 	sm.radial_segments = 16
 	sm.rings = 8
 	shell.mesh = sm
@@ -79,7 +79,7 @@ func _physics_process(delta: float) -> void:
 		tink_t -= delta
 		if tink_t <= 0.0:
 			tink_t = TINK_EVERY
-			G.play("tink", global_position, -4.0, randf_range(0.95, 1.05))
+			G.play("tink", global_position, 3.0, randf_range(0.95, 1.05))
 	if global_position.y < -20.0:
 		global_position = p.safe_pos + Vector3(0, 1.5, 0)
 		linear_velocity = Vector3.ZERO
