@@ -2,7 +2,6 @@ extends Node3D
 class_name NPC
 ## The synthwave rat: the one unreal thing in a real basement. Walks up and hands you the gun.
 
-const BEAT := 60.0 / 92.0   # the music's tempo; the rat nods to it
 
 var kind := "rat"
 var gift := "gun"          # what the rat brings you: "gun" or "can"
@@ -86,7 +85,7 @@ func _rat(delta: float) -> void:
 
 	walk_k = lerpf(walk_k, 1.0 if walking else 0.0, minf(1.0, delta * 8.0))
 	walk_t += delta * 9.0 * walk_k
-	var beat_ph := fmod(t, BEAT) / BEAT
+	var beat_ph: float = G.main.mus.beat_phase()   # the rat nods to the music
 	var nod := pow(1.0 - beat_ph, 3.0)   # sharp hit on the beat, eases off
 	var sw := sin(walk_t)
 

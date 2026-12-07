@@ -1,6 +1,6 @@
 class_name Sfx
 extends RefCounted
-## Procedurally generated sound effects and music. No audio files needed.
+## Procedurally generated sound effects. No audio files needed (the music is in music/).
 
 const RATE := 22050
 
@@ -260,77 +260,3 @@ static func _spray(r: RandomNumberGenerator) -> PackedFloat32Array:
 		lp += (nz - lp) * 0.2
 		s[i] = (nz - lp) * sin(PI * t / dur) * 0.5
 	return s
-
-
-func music_inst() -> AudioStreamWAV:
-	return Sfx.music()
-
-
-static func midi(n: float) -> float:
-	return 440.0 * pow(2.0, (n - 69.0) / 12.0)
-
-
-## A loopable synthwave track: Am - F - C - G, bass, arp, pad, drums.
-static func music() -> AudioStreamWAV:
-	var rate := 16000
-	var bpm := 92.0
-	var beat := 60.0 / bpm
-	var bars := 8
-	var n := int(beat * 4.0 * bars * rate)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var roots := PackedInt32Array([45, 41, 48, 43])
-	var quals := [PackedInt32Array([0, 3, 7]), PackedInt32Array([0, 4, 7]), PackedInt32Array([0, 4, 7]), PackedInt32Array([0, 4, 7])]
-	var pat := PackedInt32Array([0, 1, 2, 1, 0, 2, 1, 2])
-	var r := RandomNumberGenerator.new()
-	r.seed = 7
-	var bass_lp := 0.0
-	var hat_lp := 0.0
-	var bass_ph := 0.0
-	var arp_ph := 0.0
-	var pad_ph := PackedFloat64Array([0, 0, 0, 0, 0, 0])
-	for i in n:
-		var t := float(i) / rate
-		var bar := int(t / (beat * 4.0))
-		var ci := (bar / 2) % 4
-		var root := roots[ci]
-		var q: PackedInt32Array = quals[ci]
-		var tb := fmod(t, beat)
-		var bi := int(t / beat)
-		var t8 := fmod(t, beat * 0.5)
-		var i8 := int(t / (beat * 0.5))
-		var t16 := fmod(t, beat * 0.25)
-		var i16 := int(t / (beat * 0.25))
-		# bass
-		var bn := root + (12 if i8 % 2 == 1 else 0)
-		bass_ph += midi(bn) / rate
-		var saw := fmod(bass_ph, 1.0) * 2.0 - 1.0
-		bass_lp += (saw - bass_lp) * (0.06 + 0.25 * exp(-t8 * 12.0))
-		var bass := bass_lp * (0.55 + 0.45 * exp(-t8 * 5.0))
-		# arp
-		var an := root + 24 + q[pat[i16 % 8]] + (12 if (i16 / 8) % 2 == 1 else 0)
-		arp_ph += midi(an) / rate
-		var sq := 1.0 if fmod(arp_ph, 1.0) < 0.3 else -1.0
-		var arp := sq * exp(-t16 * 14.0) * 0.13
-		# pad (detuned triangles)
-		var pad := 0.0
-		for k in 3:
-			var pf := midi(root + 12 + q[k])
-			pad_ph[k] += pf / rate
-			pad_ph[k + 3] += pf * 1.006 / rate
-			var tri := absf(fmod(pad_ph[k], 1.0) * 4.0 - 2.0) - 1.0
-			var tri2 := absf(fmod(pad_ph[k + 3], 1.0) * 4.0 - 2.0) - 1.0
-			pad += (tri + tri2) * 0.055
-		var pump := 1.0 - 0.6 * exp(-tb * 8.0)
-		# drums
-		var kph := 45.0 * tb + 120.0 * (1.0 - exp(-tb * 30.0)) / 30.0
-		var kick := sin(kph * TAU) * exp(-tb * 7.0) * 0.85
-		var sn := 0.0
-		if bi % 2 == 1:
-			sn = r.randf_range(-1.0, 1.0) * exp(-tb * 16.0) * 0.3 + sin(TAU * 190.0 * tb) * exp(-tb * 20.0) * 0.22
-		var nz := r.randf_range(-1.0, 1.0)
-		hat_lp += (nz - hat_lp) * 0.5
-		var hat := (nz - hat_lp) * exp(-t8 * 60.0) * (0.16 if i8 % 2 == 1 else 0.06)
-		var mixv := bass * 0.5 + arp + pad * pump + kick + sn + hat
-		s[i] = tanh(mixv * 0.9) * 0.8
-	return wav(s, rate, true)

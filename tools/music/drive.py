@@ -1,12 +1,18 @@
 """Driving darksynth for NOT AGAIN. Generative composer + arranger + mixer.
 
 Carries on from chess_music/song.py (the chill club-bathroom version), retuned to drive:
-straight four-on-the-floor, a rolling 16th distorted bass, 16th arps, a riffy lead,
-two bars per chord, short intro, one short break, every kick pumps the mix.
+straight four-on-the-floor, a rolling 16th distorted bass, 16th arps, a sparse dark lead,
+uneven chord lengths with some changes pushed an 8th early, voice-led pads, every kick pumps the mix.
 
-Usage: python drive.py [seed] [bpm] [tonic_midi] [out_name]
+Usage:
+  python drive.py [seed] [bpm] [tonic_midi] [out_name]          full song -> out/<name>.wav
+  python drive.py loop [seed] [bpm] [tonic_midi] [out_name]     seamless 32-bar loop as stems
+      -> out/<name>_{drums,bass,keys,lead}.wav, plus .ogg copies and <name>.json in ../../music/
   tonic_midi = bass root, e.g. 40 = E2
 """
+import itertools
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,7 +26,6 @@ import synth as S
 from synth import SR
 
 STYLE = {
-    "swing": 0.5,           # straight
     "open_lp": 15000.0,     # master lowpass once the track is open
     "room": 0.12,           # small room on the master
     "hall_room": 0.8,
@@ -35,7 +40,12 @@ CHORDS = {"i": (0, "m"), "iv": (5, "m"), "v": (7, "m"), "V": (7, "M"), "bVI": (8
           "bIII": (3, "M"), "bII": (1, "M")}
 PROGS = [["i", "bVI", "bIII", "bVII"], ["i", "bVI", "iv", "V"], ["i", "iv", "bVI", "bVII"],
          ["i", "bVII", "bVI", "V"], ["i", "bII", "bVI", "V"]]
-AEOLIAN = [0, 2, 3, 5, 7, 8, 10]
+# bars per chord over an 8-bar phrase: uneven lengths so the changes don't land like a metronome
+RHYTHMS = [[3, 1, 2, 2], [2, 2, 3, 1], [3, 1, 3, 1], [4, 2, 1, 1], [2, 1, 3, 2]]
+# a second version of the progression for the B halves: one chord swapped for a neighbour
+SUBS = {"bVII": ["v", "bIII"], "bVI": ["iv", "bII"], "bIII": ["bVII", "bVI"], "iv": ["bVI", "bII"],
+        "V": ["bVII", "v"], "bII": ["iv"], "v": ["bVII"]}
+PENTA = [0, 3, 5, 7, 10]
 # rolling bass, 16 steps: semitones from the chord root, None = rest
 BASS_PATS = [
     [0, 0, 12, 0] * 4,                                                  # gallop with octave
@@ -44,6 +54,7 @@ BASS_PATS = [
     [None, 0, 12, 0] * 4,                                               # off the kick
     [0, 12, 0, 0, 12, 0, 0, 12, 0, 0, 12, 0, 0, 12, 0, 12],             # 3-3-2 octave push
 ]
+STEMS = ("drums", "bass", "keys", "lead")
 TONIC = 40
 
 
@@ -57,52 +68,64 @@ def broot_of(roman):
     return root if root <= 6 else root - 12
 
 
-def expand(prog, bars_per_chord=2, reps=1):
-    return [c for _ in range(reps) for c in prog for _ in range(bars_per_chord)]
+class Harmony:
+    """Everything chord-related a seed decides once: progression, its variant, chord lengths, which changes
+    arrive an 8th early."""
+
+    def __init__(self, rng):
+        self.prog = PROGS[rng.integers(len(PROGS))]
+        self.rhythm = RHYTHMS[rng.integers(len(RHYTHMS))]
+        k = int(rng.choice([2, 3]))
+        self.alt = list(self.prog)
+        self.alt[k] = str(rng.choice(SUBS[self.prog[k]]))
+        pairs = list(zip(self.prog, self.prog[1:] + self.prog[:1])) + list(zip(self.alt, self.alt[1:] + self.alt[:1]))
+        self.push = {p for p in pairs if rng.random() < 0.5}
+        self.push.discard((self.prog[-1], self.prog[0]))  # the turn back to i lands on the one
+
+    def phrase(self, alt=False):
+        return list(zip(self.alt if alt else self.prog, self.rhythm))
 
 
-def arrangement(prog):
-    """(name, chords per bar, layers, filter 0..1 at start, filter at end)."""
-    return [
-        ("intro", expand(prog, 2), {"kick", "bass", "hat_q"}, 0.0, 0.55),
-        ("A", expand(prog, 2, 2), {"kick", "clap", "hat", "ohat", "bass", "sub", "arp", "pad"}, 0.75, 0.9),
-        ("B", expand(prog, 2, 2), {"kick", "clap", "hat", "ohat", "bass", "sub", "arp", "pad", "lead"}, 1.0, 1.0),
-        ("break", expand(prog, 2), {"pad", "arp", "sublong", "riser", "roll"}, 0.5, 0.9),
-        ("C", expand(prog, 2, 2), {"kick", "clap", "hat", "ohat", "bass", "sub", "arp", "pad", "lead", "lead_hi",
-                                   "impact"}, 1.0, 1.0),
-        ("outro", expand(prog, 2), {"kick", "clap", "hat", "bass", "sub"}, 0.9, 0.0),
-    ]
+def timeline(chords):
+    """[(roman, bars)] -> roman per 16th step, with pushed changes arriving an 8th early."""
+    cs = [r for r, b in chords for _ in range(b * 16)]
+    pos = 0
+    for k in range(len(chords) - 1):
+        pos += chords[k][1] * 16
+        if (chords[k][0], chords[k + 1][0]) in H.push:
+            cs[pos - 2:pos] = [chords[k + 1][0]] * 2
+    return cs
 
 
-# ------------------------------------------------------------------ melody: a riff, not a sigh
-def make_riff(rng):
-    """2-bar riff (32 steps) on 8ths with a few held notes. Returns [(step, len, semis_from_tonic)].
-    Bar 1 is the call, bar 2 repeats its opening and answers differently."""
-    call_starts = sorted(rng.choice(range(0, 16, 2), size=int(rng.integers(4, 7)), replace=False).tolist())
-    if 0 not in call_starts:
-        call_starts[0] = 0
-    deg = int(rng.choice([4, 5, 7]))  # 5th, b6, octave
-    call = []
-    for s in call_starts:
-        call.append((s, deg))
-        deg = int(np.clip(deg + rng.choice([-2, -1, -1, 1, 1, 2, -3]), 0, 9))
-    half = len(call) // 2
-    answer = [(s + 16, d) for s, d in call[:half]]
-    deg = answer[-1][1]
-    for s in sorted(rng.choice(range(8, 16, 2), size=int(rng.integers(2, 4)), replace=False).tolist()):
-        if s + 16 > answer[-1][0]:
-            deg = int(np.clip(deg + rng.choice([-2, -1, 1, 2]), 0, 9))
-            answer.append((s + 16, deg))
-    answer[-1] = (answer[-1][0], int(rng.choice([0, 4, 7])))  # land on root / 5th / octave
-    out = []
-    seq = call + answer
-    for k, (s, d) in enumerate(seq):
-        end = seq[k + 1][0] if k + 1 < len(seq) else 32
-        if k + 1 < len(seq) and seq[k + 1][0] == 16:
-            end = min(end, s + 4)  # leave a breath before the answer
-        semis = AEOLIAN[d % 7] + 12 * (d // 7)
-        out.append((int(s), int(max(1, min(end - s, 6))), semis))
-    return out
+def voice(roman, prev, lo):
+    """Four-note voicing (m7 / add9), the one closest to the previous voicing."""
+    root, q = CHORDS[roman]
+    pcs = [root, root + (3 if q == "m" else 4), root + 7, root + (10 if q == "m" else 14)]
+    cands = []
+    for combo in itertools.product(*[[lo + ((p - lo) % 12) + 12 * k for k in (0, 1)] for p in pcs]):
+        s = sorted(combo)
+        if s[-1] - s[0] <= 14 and len(set(s)) == 4:
+            cands.append(s)
+    centre = lo + 9
+    if prev is None:
+        return min(cands, key=lambda s: abs(sum(s) / 4 - centre))
+    return min(cands, key=lambda s: sum(abs(a - b) for a, b in zip(s, prev)) + 0.3 * abs(sum(s) / 4 - centre))
+
+
+# ------------------------------------------------------------------ melody: a few long notes, lots of space
+def make_hook(rng):
+    """2-bar hook (32 steps): 3-4 long notes on the minor pentatonic. Returns [(step, len, semis_from_tonic)]."""
+    starts = sorted(rng.choice([0, 6, 8, 12, 14, 16, 20, 22, 24], size=int(rng.integers(3, 5)), replace=False))
+    deg = int(rng.choice([2, 3, 4]))
+    notes = []
+    for i, s in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else 32
+        if i:
+            deg = int(np.clip(deg + rng.choice([-2, -1, -1, 1, 1, 0]), 0, 6))
+        if i == len(starts) - 1:
+            deg = int(rng.choice([0, 3, 5]))
+        notes.append((int(s), int(end - s), PENTA[deg % 5] + 12 * (deg // 5)))
+    return notes
 
 
 def fit_to_chord(semis, roman, strong):
@@ -159,46 +182,72 @@ def fx(x, board):
     return board(x.astype(np.float32), SR).astype(float)
 
 
-# ------------------------------------------------------------------ render
-def render(seed=1, bpm=122.0, out=None, style=None):
-    st_ = dict(STYLE, **(style or {}))
-    out = out or f"drive_s{seed}"
-    rng = np.random.default_rng(seed)
+# ------------------------------------------------------------------ arrangements
+def song_plan():
+    p, a = H.phrase(), H.phrase(True)
+    brk = [(H.prog[0], 4), (H.prog[1], 2), (H.prog[3], 2)]
+    full = {"kick", "clap", "hat", "ohat", "bass", "sub", "arp", "pad"}
+    return [
+        ("intro", p, {"kick", "bass", "hat_q"}, 0.0, 0.55),
+        ("A", p + a, full, 0.75, 0.9),
+        ("B", p + a, full | {"lead"}, 1.0, 1.0),
+        ("break", brk, {"pad", "arp", "sublong", "riser", "roll"}, 0.5, 0.9),
+        ("C", p + a, full | {"lead", "lead_big", "impact"}, 1.0, 1.0),
+        ("outro", p, {"kick", "clap", "hat", "bass", "sub"}, 0.9, 0.0),
+    ]
+
+
+def loop_plan():
+    """One 32-bar loop, everything on (the game decides what you hear). Rendered three times so reverb and
+    delay tails from the end are already ringing at the start; the middle copy is the loop."""
+    p, a = H.phrase(), H.phrase(True)
+    sec = ("loop", p + a + p + a, {"kick", "clap", "hat", "ohat", "bass", "sub", "arp", "pad", "lead", "crash"},
+           1.0, 1.0)
+    return [sec, sec, sec]
+
+
+# ------------------------------------------------------------------ compose
+def compose(plan, bpm, hook):
     beat = 60.0 / bpm
     step = beat / 4
-    sw = st_["swing"]
-    prog = PROGS[rng.integers(len(PROGS))]
-    bpat = BASS_PATS[rng.integers(len(BASS_PATS))]
-    riff = make_riff(rng)
-    sections = arrangement(prog)
-    total_bars = sum(len(c) for _, c, _, _, _ in sections)
+    total_bars = sum(b for _, ch, _, _, _ in plan for _, b in ch)
     N = S.secs(total_bars * 4 * beat + 6.0)
-    print(f"[Info] {out}: {bpm:.0f} bpm, {' '.join(prog)}, {total_bars} bars")
 
     def t_of(bar, st):
-        b, s = divmod(st, 4)
-        return S.secs((bar * 4 + b + [0, sw / 2, sw, sw + (1 - sw) / 2][s]) * beat)
+        return S.secs((bar * 4 + st / 4) * beat)
 
-    names = ("kick", "snare", "hat", "bass", "sub", "pad", "lead", "arp", "fx")
-    B = {k: Bus(N) for k in names}
+    B = {k: Bus(N) for k in ("kick", "snare", "hat", "bass", "sub", "pad", "lead", "arp", "fx")}
     kick_hits, snare_hits = [], []
-    filt = np.ones(N)  # 0..1 "how open" per sample, drives bass cutoff and the master lowpass
+    filt = np.ones(N)
 
     bar0 = 0
-    for name, chords, L, f0, f1 in sections:
-        nb = len(chords)
+    for name, chords, L, f0, f1 in plan:
+        cs = timeline(chords)
+        nb = len(cs) // 16
         s0, s1 = S.secs(bar0 * 4 * beat), S.secs((bar0 + nb) * 4 * beat)
         filt[s0:s1] = np.linspace(f0, f1, s1 - s0)
-        for i, ch in enumerate(chords):
+        # pad / held-sub events: wherever the chord changes
+        events = [k for k in range(len(cs)) if k == 0 or cs[k] != cs[k - 1]]
+        prev_v = None
+        for j, k in enumerate(events):
+            nxt = events[j + 1] if j + 1 < len(events) else len(cs)
+            ch = cs[k]
+            dur = (nxt - k) * step
+            if "pad" in L:
+                v = voice(ch, prev_v, TONIC + 10)
+                prev_v = v
+                for m in v:
+                    B["pad"].add(S.juno_pad(m, dur - 0.04, a=0.08, r=0.6), t_of(bar0, k), gain=0.25)
+            if "sublong" in L:
+                m = TONIC - 12 + broot_of(ch)
+                m += 12 * (m < 33)
+                B["sub"].add(S.sub_note(m, dur * (0.75 if nxt == len(cs) else 0.98), 0.8), t_of(bar0, k))
+
+        for i in range(nb):
             bar = bar0 + i
-            root, tones = tones_of(ch)
-            broot = broot_of(ch)
-            new_chord = i == 0 or chords[i - 1] != ch
-            hold = 1
-            while i + hold < nb and chords[i + hold] == ch:
-                hold += 1
             phrase_end = i % 8 == 7
             last_bar = i == nb - 1
+            fill = (i // 8) % 2 == 1  # every other phrase ends with a bigger fill
             op = f0 + (f1 - f0) * (i / max(1, nb - 1))
             # ---------------- drums
             if "kick" in L:
@@ -206,7 +255,7 @@ def render(seed=1, bpm=122.0, out=None, style=None):
                     t = t_of(bar, b * 4)
                     B["kick"].add(S.kick(1.0, 0.36, 50.0), t)
                     kick_hits.append(t)
-                if phrase_end and rng.random() < 0.5:
+                if phrase_end and fill:
                     t = t_of(bar, 14)
                     B["kick"].add(S.kick(0.6, 0.2, 50.0), t)
                     kick_hits.append(t)
@@ -217,86 +266,76 @@ def render(seed=1, bpm=122.0, out=None, style=None):
                     B["snare"].add(S.clap(0.9), t)
                     snare_hits.append(t)
                 if phrase_end:
-                    for st in (13, 14, 15):
+                    for st in ((13, 14, 15) if fill else (15,)):
                         B["snare"].add(S.snare(0.25 + 0.12 * (st - 13)), t_of(bar, st), pan=0.15)
             if "roll" in L and i >= nb - 2:
                 k0 = (i - (nb - 2)) * 16
-                for st in range(0, 16, 1 if i == nb - 1 else 2):
+                for st in range(0, 16, 1 if last_bar else 2):
                     if last_bar and st >= 12:
                         break  # a beat of silence before the drop
-                    v = 0.2 + 0.7 * (k0 + st) / 32
                     t = t_of(bar, st)
-                    B["snare"].add(S.snare(v), t)
+                    B["snare"].add(S.snare(0.2 + 0.7 * (k0 + st) / 32), t)
                     snare_hits.append(t)
             if "hat" in L:
                 for st in range(16):
-                    v = (0.8 if st % 4 == 2 else 0.45 if st % 2 == 0 else 0.3)
                     if "ohat" in L and st % 4 == 2:
                         B["hat"].add(S.hat(0.55, True), t_of(bar, st), pan=-0.35)
                     else:
-                        B["hat"].add(S.hat(v), t_of(bar, st), pan=0.4)
+                        B["hat"].add(S.hat(0.8 if st % 4 == 2 else 0.45 if st % 2 == 0 else 0.3), t_of(bar, st),
+                                     pan=0.4)
             elif "hat_q" in L and i >= nb // 2:
                 for st in (2, 6, 10, 14):
                     B["hat"].add(S.hat(0.6), t_of(bar, st), pan=0.4)
-            if new_chord and i % 8 == 0 and ("impact" in L or (name in ("A", "B") and i == 0)):
-                B["fx"].add(S.crash(0.9, 2.4), t_of(bar, 0), pan=-0.2)
-            # ---------------- rolling bass (the engine) + sub
+            if i == 0 and ("crash" in L or "impact" in L or name in ("A", "B")):
+                B["fx" if "crash" not in L else "hat"].add(S.crash(0.9, 2.4), t_of(bar, 0), pan=-0.2)
+            # ---------------- rolling bass (the engine) + sub on the beats
             if "bass" in L:
                 cut = 140 + 420 * op ** 1.5
                 env_amt = 300 + 2200 * op
-                for st, semi in enumerate(bpat):
+                for st, semi in enumerate(BPAT):
                     if semi is None:
                         continue
                     if last_bar and name == "outro" and st >= 8:
                         break
-                    m = TONIC + broot + semi
+                    ch = cs[i * 16 + st]
+                    m = TONIC + broot_of(ch) + semi
                     if phrase_end and st >= 12:
-                        m = TONIC + broot + [0, 3, 5, 7][st - 12] + 12 * (rng.random() < 0.3)
+                        m = TONIC + broot_of(ch) + [0, 3, 5, 7][st - 12] + (12 if fill and st == 15 else 0)
                     acc = 1.0 if st % 4 == 2 else 0.8
-                    B["bass"].add(S.bass_note(m, step * 0.8, acc, cut, env_amt, 0.07, 0.5, st_["bass_drive"]),
+                    B["bass"].add(S.bass_note(m, step * 0.8, acc, cut, env_amt, 0.07, 0.5, ST["bass_drive"]),
                                   t_of(bar, st))
             if "sub" in L:
                 for b in range(4):
-                    B["sub"].add(S.sub_note(TONIC - 12 + broot + 12 * (TONIC - 12 + broot < 33),
-                                            beat * 0.95, 0.9), t_of(bar, b * 4))
-            if "sublong" in L and new_chord:
-                m = TONIC - 12 + broot + 12 * (TONIC - 12 + broot < 33)
-                B["sub"].add(S.sub_note(m, hold * 4 * beat * (0.75 if i + hold >= nb else 0.98), 0.8),
-                             t_of(bar, 0))
-            # ---------------- pad
-            if "pad" in L and new_chord:
-                voicing = [TONIC + 12 + root + t for t in tones] + [TONIC + 24 + root]
-                voicing = [v - 12 if v > TONIC + 30 else v for v in voicing]
-                for v in voicing:
-                    B["pad"].add(S.juno_pad(v, hold * 4 * beat - 0.05, a=0.08, r=0.6), t_of(bar, 0), gain=0.3)
-            # ---------------- 16th arp, up-down through two octaves
+                    m = TONIC - 12 + broot_of(cs[i * 16 + b * 4])
+                    B["sub"].add(S.sub_note(m + 12 * (m < 33), beat * 0.95, 0.9), t_of(bar, b * 4))
+            # ---------------- 16th arp, up-down through two octaves, following the (pushed) chords
             if "arp" in L:
-                ladder = [0, tones[1], 7, 12, 12 + tones[1], 19, 12 + tones[1], 12, 7, tones[1]]
                 for st in range(16):
                     if "roll" in L and last_bar and st >= 12:
                         break
+                    root, tones = tones_of(cs[i * 16 + st])
+                    ladder = [0, tones[1], 7, 12, 12 + tones[1], 19, 12 + tones[1], 12, 7, tones[1]]
                     m = TONIC + 24 + root + ladder[(st + i * 16) % len(ladder)]
                     m = m - 12 if m > TONIC + 48 else m
                     B["arp"].add(S.pluck(m, step * 0.9, 0.75 if st % 4 else 1.0), t_of(bar, st),
                                  pan=(-0.75, 0.75)[st % 2])
-            # ---------------- lead riff on every other bar pair
-            if "lead" in L and i % 2 == 0:
-                up = 12 if "lead_hi" in L else 0
+            # ---------------- lead: the hook at the top of each 8 bars, an answer 4 bars later
+            if "lead" in L and i % 4 == 0:
+                answer = i % 8 == 4
                 prev = None
-                vary = (i // 2) % 4 == 3
-                for k, (st, ln, semis) in enumerate(riff):
+                for k, (st, ln, semis) in enumerate(hook):
                     b2, s2 = divmod(st, 16)
                     if i + b2 >= nb:
                         break
-                    if vary and k == len(riff) - 1:
+                    if answer and k == len(hook) - 1:
                         semis += 2 if semis % 12 in (0, 5) else -2
-                    semis = fit_to_chord(semis, chords[i + b2], s2 % 4 == 0)
-                    m = TONIC + 24 + semis + up
-                    B["lead"].add(S.lead_note(m, ln * step * 0.92, 0.85, prev, cutoff=2600 + 1200 * (up > 0)),
-                                  t_of(bar + b2, s2))
-                    if up:
-                        B["lead"].add(S.supersaw(m - 12, ln * step * 0.92, 5, 12.0, 2400, 0.01, 0.25), t_of(bar + b2, s2),
-                                      gain=0.35)
+                    semis = fit_to_chord(semis, cs[(i + b2) * 16 + s2], s2 % 4 == 0)
+                    m = TONIC + 24 + semis
+                    dur = ln * step * 0.95
+                    B["lead"].add(S.wave_lead(m, dur, 0.85, prev, cutoff=1900), t_of(bar + b2, s2))
+                    if "lead_big" in L:  # weight underneath, not cheese on top
+                        B["lead"].add(S.supersaw(m - 12, dur, 5, 10.0, 1600, 0.05, 0.4), t_of(bar + b2, s2),
+                                      gain=0.3)
                     prev = m
         if "riser" in L:
             d = 4 * 4 * beat
@@ -306,13 +345,18 @@ def render(seed=1, bpm=122.0, out=None, style=None):
         bar0 += nb
     end = S.secs(bar0 * 4 * beat)
     filt[end:] = filt[end - 1]
+    return B, N, end, filt, np.array(sorted(kick_hits)), snare_hits
 
-    # ------------------------------------------------------------- mix
-    print("[Info] mixing")
-    kick_hits = np.array(sorted(kick_hits))
-    d_pump = duck(N, kick_hits, st_["pump_db"], 0.75 * beat)
-    d_bass = duck(N, kick_hits, st_["bass_pump_db"], 0.4 * beat)
+
+def mix_stems(B, N, filt, beat, kick_hits, snare_hits):
+    """Each stem carries its own share of the hall, so any subset of stems sounds right on its own."""
+    d_pump = duck(N, kick_hits, ST["pump_db"], 0.75 * beat)
+    d_bass = duck(N, kick_hits, ST["bass_pump_db"], 0.4 * beat)
     d_lead = duck(N, kick_hits, 5, 0.5 * beat)
+
+    def hall(x):
+        return fx(x, Pedalboard([Reverb(ST["hall_room"], 0.5, 1.0, 0.0, 1.0, 1.0), HighpassFilter(250),
+                                 LowpassFilter(7000)])) * d_pump
 
     kick = fx(B["kick"].x, Pedalboard([PeakFilter(60, 1.0, 1.0), PeakFilter(300, -4, 1.0)]))
     snare = fx(B["snare"].x, Pedalboard([HighpassFilter(160), PeakFilter(220, 3, 1), PeakFilter(4000, 3, 0.8)]))
@@ -320,6 +364,7 @@ def render(seed=1, bpm=122.0, out=None, style=None):
     hats = fx(B["hat"].x, Pedalboard([HighpassFilter(7000)]))
     drums = kick * 1.7 + snare * 1.4 + gated * 0.8 + hats * 1.0
     drums = S.knee_clip(fx(drums, Pedalboard([Compressor(-14, 3, 5, 60)])) * 1.4, 0.6) * 1.5
+    drums += hall(snare * 0.15) * 0.45
 
     bass = B["bass"].x.mean(axis=0, keepdims=True).repeat(2, axis=0)
     bass = fx(bass, Pedalboard([HighpassFilter(70), PeakFilter(900, 3, 1.0), LowpassFilter(5000)])) * d_bass
@@ -333,25 +378,52 @@ def render(seed=1, bpm=122.0, out=None, style=None):
     lead = fx(B["lead"].x, Pedalboard([Chorus(0.3, 0.25, 6.0, 0.0, 0.35), HighpassFilter(250),
                                        Delay(beat * 0.75, 0.3, 0.25)]))
     fxb = B["fx"].x
+    return {
+        "drums": drums,
+        "bass": bass * 0.65 + sub * 0.3,
+        "keys": pad * d_pump * 0.35 + arp * d_pump * 0.45 + hall(pad * 0.5 + arp * 0.4) * 0.45,
+        "lead": lead * d_lead * 0.55 + hall(lead * 0.45) * 0.45,
+        "fx": fxb * 0.35 + hall(fxb * 0.4) * 0.45,
+    }
 
-    send = pad * 0.5 + lead * 0.45 + arp * 0.4 + snare * 0.15 + fxb * 0.4
-    hall = fx(send, Pedalboard([Reverb(st_["hall_room"], 0.5, 1.0, 0.0, 1.0, 1.0), HighpassFilter(250),
-                                LowpassFilter(7000)])) * d_pump
 
-    mix = (drums + bass * 0.65 + sub * 0.3 + pad * d_pump * 0.35 + arp * d_pump * 0.45
-           + lead * d_lead * 0.55 + fxb * 0.35 + hall * 0.45)
-    mix = mix[:, : end + S.secs(4)]
-    cut = np.geomspace(400, st_["open_lp"], 256)[np.clip((filt[: mix.shape[1]] * 255).astype(int), 0, 255)]
+MASTER_EQ = [PeakFilter(55, 2.5, 0.9), PeakFilter(400, -2.5, 0.8), PeakFilter(3000, 3.0, 0.6),
+             PeakFilter(9000, 2.0, 0.7)]
+
+
+# ------------------------------------------------------------------ renders
+def setup(seed, style):
+    global H, BPAT, ST
+    ST = dict(STYLE, **(style or {}))
+    rng = np.random.default_rng(seed)
+    H = Harmony(rng)
+    BPAT = BASS_PATS[rng.integers(len(BASS_PATS))]
+    return make_hook(rng)
+
+
+def describe(out, bpm):
+    print(f"[Info] {out}: {bpm:.0f} bpm, {' '.join(f'{r}x{b}' for r, b in H.phrase())}"
+          f" / alt {' '.join(H.alt)}, pushed {sorted(H.push)}")
+
+
+def render(seed=1, bpm=122.0, out=None, style=None):
+    out = out or f"drive_s{seed}"
+    hook = setup(seed, style)
+    describe(out, bpm)
+    B, N, end, filt, kh, sh = compose(song_plan(), bpm, hook)
+    print("[Info] mixing")
+    st = mix_stems(B, N, filt, 60.0 / bpm, kh, sh)
+    mix = sum(st.values())[:, : end + S.secs(4)]
+    cut = np.geomspace(400, ST["open_lp"], 256)[np.clip((filt[: mix.shape[1]] * 255).astype(int), 0, 255)]
     cut = np.convolve(cut, np.ones(2048) / 2048, mode="same")
 
-    # ------------------------------------------------------------- master
     print("[Info] mastering")
     meter = pyln.Meter(SR)
     mix *= 10 ** ((-14 - meter.integrated_loudness(mix.T)) / 20)
-    m = S.blown(mix * 1.4, st_["master_blown"], 0.08)
-    m = fx(m, Pedalboard([PeakFilter(55, 2.5, 0.9), PeakFilter(400, -2.5, 0.8), PeakFilter(3000, 3.0, 0.6), PeakFilter(9000, 2.0, 0.7)]))
+    m = S.blown(mix * 1.4, ST["master_blown"], 0.08)
+    m = fx(m, Pedalboard(MASTER_EQ))
     m = S.svf_stereo(m, cut, 0.2, "lp")
-    m = fx(m, Pedalboard([Reverb(0.2, 0.2, st_["room"], 1.0, 0.9), HighpassFilter(25),
+    m = fx(m, Pedalboard([Reverb(0.2, 0.2, ST["room"], 1.0, 0.9), HighpassFilter(25),
                           Compressor(-10, 2.0, 15, 120)]))
     fade = S.secs(3)
     m[:, -fade:] *= np.linspace(1, 0, fade) ** 2
@@ -359,7 +431,7 @@ def render(seed=1, bpm=122.0, out=None, style=None):
     for _ in range(6):
         o = fx(S.knee_clip(m * g, 0.8) * 0.97, Pedalboard([Limiter(-0.3, 120)]))
         lufs = meter.integrated_loudness(o.T)
-        g *= 10 ** ((st_["lufs"] - lufs) / 20)
+        g *= 10 ** ((ST["lufs"] - lufs) / 20)
     outdir = Path(__file__).parent / "out"
     outdir.mkdir(exist_ok=True)
     wav = outdir / f"{out}.wav"
@@ -368,9 +440,51 @@ def render(seed=1, bpm=122.0, out=None, style=None):
     return wav
 
 
+def render_loop(seed=1, bpm=122.0, out=None, style=None, lufs=-11.0):
+    """Seamless loop stems for the game. No master saturation (it isn't linear, and the stems are summed live);
+    the same EQ and one shared gain on every stem, then a gentle per-stem clip."""
+    out = out or f"drive_s{seed}"
+    hook = setup(seed, style)
+    describe(out, bpm)
+    plan = loop_plan()
+    B, N, end, filt, kh, sh = compose(plan, bpm, hook)
+    print("[Info] mixing stems")
+    st = mix_stems(B, N, filt, 60.0 / bpm, kh, sh)
+    loop_bars = sum(b for _, b in plan[0][1])
+    L = S.secs(loop_bars * 4 * 60.0 / bpm)
+    stems = {k: fx(st[k], Pedalboard(MASTER_EQ + [HighpassFilter(25)]))[:, L: 2 * L] for k in STEMS}
+    meter = pyln.Meter(SR)
+    full = sum(stems.values())
+    g = 10 ** ((lufs - meter.integrated_loudness(full.T)) / 20)
+    stems = {k: S.knee_clip(v * g, 0.85) for k, v in stems.items()}
+    full = sum(stems.values())
+    peak = np.abs(full).max()
+    if peak > 0.98:  # all four at full must not clip the game's bus
+        stems = {k: v * 0.98 / peak for k, v in stems.items()}
+        full *= 0.98 / peak
+    outdir = Path(__file__).parent / "out"
+    outdir.mkdir(exist_ok=True)
+    game = Path(__file__).resolve().parents[2] / "music"
+    game.mkdir(exist_ok=True)
+    for k, v in list(stems.items()) + [("full", full)]:
+        wav = outdir / f"{out}_{k}.wav"
+        sf.write(wav, v.T.astype(np.float32), SR, subtype="PCM_16")
+        if k != "full":
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-c:a", "libvorbis", "-q:a", "6",
+                            str(game / f"{out}_{k}.ogg")], check=True)
+    (game / f"{out}.json").write_text(json.dumps({"bpm": bpm, "bars": loop_bars, "stems": list(STEMS)}))
+    print(f"[Pass] {out}: {loop_bars} bars, {L / SR:.2f}s loop, {meter.integrated_loudness(full.T):.2f} LUFS "
+          f"all-in, peak {20 * np.log10(np.abs(full).max()):.2f} dBFS -> {game}")
+
+
 if __name__ == "__main__":
-    seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    bpm = float(sys.argv[2]) if len(sys.argv) > 2 else 122.0
-    if len(sys.argv) > 3:
-        TONIC = int(sys.argv[3])
-    render(seed, bpm, out=sys.argv[4] if len(sys.argv) > 4 else None)
+    args = sys.argv[1:]
+    loop = bool(args) and args[0] == "loop"
+    if loop:
+        args = args[1:]
+    seed = int(args[0]) if len(args) > 0 else 1
+    bpm = float(args[1]) if len(args) > 1 else 122.0
+    if len(args) > 2:
+        TONIC = int(args[2])
+    name = args[3] if len(args) > 3 else None
+    (render_loop if loop else render)(seed, bpm, out=name)

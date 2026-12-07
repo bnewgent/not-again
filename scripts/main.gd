@@ -1,9 +1,9 @@
 extends Node
 ## NOT AGAIN - game manager. Builds everything in code.
 const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
+const MUSIC := preload("res://scripts/music.gd")
 
 const POST := preload("res://shaders/postfx.gdshader")
-const MUSIC_ON := false   # off for now
 
 var world: Node3D
 var level: Level
@@ -12,8 +12,7 @@ var env: Environment
 var post_mat: ShaderMaterial
 var hud: HUD
 var music: AudioStreamPlayer
-var music_thread: Thread = null
-var music_gen: Sfx
+var mus   # music.gd
 var enemies: Array = []
 var npcs: Array = []
 var boss = null
@@ -118,13 +117,10 @@ func _setup_audio() -> void:
 	phaser.range_max_hz = 1600.0
 	AudioServer.add_bus_effect(0, phaser)
 	AudioServer.set_bus_effect_enabled(0, 2, false)
-	music = AudioStreamPlayer.new()
-	music.volume_db = -9.0
-	add_child(music)
-	if MUSIC_ON:
-		music_gen = Sfx.new()
-		music_thread = Thread.new()
-		music_thread.start(music_gen.music_inst)
+	mus = MUSIC.new()
+	add_child(mus)
+	music = mus.player
+	mus.start()
 
 
 func _setup_env() -> void:
@@ -366,11 +362,6 @@ func _hue(c: Color, a: float) -> Color:
 
 
 func _process(delta: float) -> void:
-	if music_thread != null and not music_thread.is_alive():
-		music.stream = music_thread.wait_to_finish()
-		music_thread = null
-		music.play()
-
 	input_block = maxf(0.0, input_block - delta)
 	if G.state == "play" and level != null and level.area_of(player.global_position) != 0:
 		peace = false
@@ -403,7 +394,9 @@ func _process(delta: float) -> void:
 	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
 	env.glow_intensity = 0.9 + f * 0.8
 
-	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3, 0.5, 1.2)
+	# bullet time drags the music down with the world
+	music.pitch_scale = clampf(1.0 - f * 0.12 + sin(tt * 1.7) * 0.02 * (f + tr) - bo * 0.3
+			- (1.0 - Engine.time_scale) * 0.25, 0.5, 1.2)
 	var real_dt := delta / maxf(Engine.time_scale, 0.01)
 	# smoothed in and out, so starting and stopping a huff fades instead of switching
 	huff_mix = move_toward(huff_mix, 1.0 if player.huffing and G.state == "play" else 0.0, real_dt * 1.4)
@@ -475,11 +468,6 @@ var shot_clock := 0
 var shot_last := 0
 var shot_worst := 0
 var shot_look := ""   # "rat:2.0" - stand 2 m from the rat, facing it
-
-
-func _exit_tree() -> void:
-	if music_thread != null:
-		music_thread.wait_to_finish()
 
 
 func _start_shot() -> void:

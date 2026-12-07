@@ -194,8 +194,6 @@ func _draw_title(w: float, h: float, tt: float) -> void:
 	_draw_controls(h * 0.6)
 	var a := 0.5 + 0.5 * sin(tt * 4.0)
 	_ctext("[ click to wake up ]", h * 0.88, 26, Color(1.0, 0.4, 0.9, a))
-	if G.main.music_thread != null:
-		_text("tuning the synths...", Vector2(20, h - 20), 13, Color(1, 1, 1, 0.4))
 
 
 func _draw_dead(w: float, h: float, tt: float) -> void:
