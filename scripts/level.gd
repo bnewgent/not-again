@@ -24,6 +24,7 @@ var m := {}
 var blocked := {}      # area -> floor already taken
 var flicker_lights: Array = []
 var high_lights: Array = []   # [light, energy], only shine when you're high
+var fire_lights: Array = []   # campfires and lanterns, a soft flicker
 var signs: Array = []
 var open := {}         # every tile you can walk to
 var sealed := {}       # and the odd one you can't
@@ -42,6 +43,8 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 	if not plan.generate(rng, theme, floor_num):
 		push_error("no floor plan for seed %d" % seed_v)
 	_reserve(0, Rect2(-2.0, -6.8, 4.0, 11.8))   # you and the rat
+	if theme == "woods":
+		_moon()
 	_build_geometry()
 	var last: int = plan.areas.size() - 1
 	var door := area_center(last)
@@ -55,6 +58,8 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_laundry(i)
 			"theater":
 				_decor_theater(i)
+			"woods":
+				_decor_woods(i)
 		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(i)
 	var d: Vector2i = plan.areas[last]["in"]
@@ -88,6 +93,9 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
 		light.light_energy = base * (0.15 if rng.randf() < 0.04 else 1.0)
+	for k in fire_lights.size():
+		var fl: OmniLight3D = fire_lights[k]
+		fl.light_energy = fl.get_meta("base") * (0.8 + 0.12 * sin(t * 11.0 + k) + 0.08 * sin(t * 23.7 + k * 2.0))
 
 
 # ---------------------------------------------------------------- boss arena
@@ -199,7 +207,7 @@ func _giant(p: Vector3, s: float, neon: Color) -> void:
 	var root := Node3D.new()
 	root.position = p
 	root.rotation.y = rng.randf() * TAU
-	add_child(root)
+	here.add_child(root)
 	_cyl(0.55 * s, 1.0 * s, hgt, Vector3(0, hgt * 0.5, 0), _fungus(Color(0.42, 0.38, 0.3), neon.lerp(Color(0.4, 0.8, 1.0), 0.25), 0.35, 0.0), true, root, 14)
 	var cap := _sphere(3.4 * s, 1.9 * s, Vector3(0, hgt - 0.3 * s, 0), _fungus(Color(0.27, 0.18, 0.12), neon), root, true)
 	cap.rotation = Vector3(rng.randf_range(-0.12, 0.12), 0, rng.randf_range(-0.12, 0.12))
@@ -429,6 +437,27 @@ func _make_mats() -> void:
 			m["ceil"] = G.neon_mat(Color(0.05, 0.03, 0.06), Color(1.0, 0.2, 0.8), 2.0, 0.0)
 			m["door"] = G.neon_mat(Color(0.12, 0.12, 0.13), Color(1.0, 0.15, 0.6), 0.3, 0.0, 1.0, 0.3, 0.5, 0.6)
 			m["light"] = Color(1.0, 0.75, 0.55)
+		"woods":
+			# sober: bark, brush and leaf litter under a moon. high: the mushroom grove from the boss picture
+			m["floor"] = G.neon_mat(Color(0.2, 0.15, 0.1), Color(0.1, 1.0, 0.55), 1.5, 0.0, 1.0, 0.95, 1.0)
+			m["floor"].set_shader_parameter("blotch", 0.0)
+			m["wall"] = G.neon_mat(Color(0.05, 0.07, 0.05), Color(0.1, 0.7, 0.8), 2.5, 0.0, 1.0, 1.0, 1.0)
+			m["ceil"] = m["wall"]
+			m["door"] = G.neon_mat(Color(0.32, 0.2, 0.11), Color(1.0, 0.55, 0.15), 0.3, 0.0)
+			m["light"] = Color(1.0, 0.7, 0.4)
+			m["bark0"] = _fungus(Color(0.32, 0.27, 0.22), Color(0.45, 0.1, 1.0), 0.7, 0.0)
+			m["bark1"] = _fungus(Color(0.26, 0.25, 0.22), Color(0.05, 0.75, 1.0), 0.7, 0.0)
+			m["log"] = _fungus(Color(0.21, 0.16, 0.1), Color(1.0, 0.25, 0.7), 0.5, 0.0)
+			for k in ["bark0", "bark1", "log"]:
+				m[k].set_shader_parameter("glow", 0.55)
+			m["leaf0"] = G.neon_mat(Color(0.08, 0.13, 0.05), Color(0.15, 1.0, 0.35), 0.9, 0.0, 1.0, 0.8, 1.0)
+			m["leaf1"] = G.neon_mat(Color(0.06, 0.1, 0.05), Color(0.1, 0.9, 0.8), 0.9, 0.0, 1.0, 0.8, 1.0)
+			m["fern"] = G.neon_mat(Color(0.12, 0.2, 0.07), Color(0.3, 1.0, 0.2), 0.4, 0.0, 1.0, 0.5, 0.9)
+			m["moss"] = G.neon_mat(Color(0.13, 0.17, 0.06), Color(0.3, 1.0, 0.3), 0.5, 0.0, 1.0, 0.9, 1.0)
+			m["rock"] = G.neon_mat(Color(0.22, 0.22, 0.2), Color(0.5, 0.3, 1.0), 0.6, 0.0, 1.0, 0.8, 0.9)
+			for k in ["wall", "leaf0", "leaf1", "fern", "moss", "rock"]:
+				m[k].set_shader_parameter("blotch", 0.0)
+			m["water"] = _swirl_mat(Color(0.02, 0.035, 0.04), 0.8, 0.06, 0.04)
 	m["crate"] = G.neon_mat(Color(0.38, 0.24, 0.12), Color(1.0, 0.6, 0.1), 0.35, 0.0)
 	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.0, 1.0, 0.3, 0.6)
 	m["metal"] = G.neon_mat(Color(0.3, 0.31, 0.33), Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
@@ -449,9 +478,9 @@ func _swirl_mat(real: Color, ragged: float, lift: float, rough: float) -> Shader
 
 
 ## Many copies of one mesh in one draw call.
-func _multi(mesh: Mesh, mat: Material, xforms: Array) -> void:
+func _multi(mesh: Mesh, mat: Material, xforms: Array) -> MultiMeshInstance3D:
 	if xforms.is_empty():
-		return
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -462,6 +491,7 @@ func _multi(mesh: Mesh, mat: Material, xforms: Array) -> void:
 	mi.multimesh = mm
 	mi.material_override = mat
 	here.add_child(mi)
+	return mi
 
 
 func _add(n: Node3D, parent: Node3D) -> void:
@@ -577,7 +607,8 @@ func _build_geometry() -> void:
 		for r in a["rects"] + a["alcoves"]:
 			var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 			_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, -T * 0.5, 0), m["floor"])
-			_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, a["h"] + T * 0.5, 0), m["ceil"])
+			if theme != "woods":   # open sky
+				_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, a["h"] + T * 0.5, 0), m["ceil"])
 		_area_lights(i)
 	for w in plan.walls:
 		here = parts[w["area"]]
@@ -585,7 +616,8 @@ func _build_geometry() -> void:
 	for l in plan.lintels:
 		here = parts[l["area"]]
 		_slab(l, l["y0"], l["y1"])
-	_door_frames()
+	if theme != "woods":
+		_door_frames()
 	_signs()
 
 
@@ -626,6 +658,11 @@ func _signs() -> void:
 		var d: Vector2i = link["in"]
 		var out := Vector3(d.x, 0, d.y)
 		var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5) - Vector3(d.x * r.size.x, 0, d.y * r.size.y) * 0.5
+		if theme == "woods":
+			# a lantern on a stake beside every trail on, none on the way back
+			var side := Vector3(absi(d.y), 0, absi(d.x)) * (r.size.x if d.y != 0 else r.size.y) * 0.5
+			_stake_lantern(mid - out * 0.6 + side * (1.0 if rng.randf() < 0.5 else -1.0) * 1.15)
+			continue
 		var y := clampf(link["h"] + 0.32, 2.35, a["h"] - 0.2)
 		_sign(mid - out * 0.12 + Vector3(0, y, 0), -out, "", 1.0)
 		var l := OmniLight3D.new()
@@ -634,7 +671,7 @@ func _signs() -> void:
 		l.omni_range = 5.5
 		l.position = mid - out * 0.9 + Vector3(0, y - 0.1, 0)
 		here.add_child(l)
-	if theme == "basement":
+	if theme in ["basement", "woods"]:
 		return
 	# walk the route, and wherever no sign would be in view, hang one up ahead
 	var path: Array = plan.path
@@ -719,6 +756,9 @@ func _sign(at: Vector3, face: Vector3, arrow: String, s: float) -> void:
 func _area_lights(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	if a["type"] == "door":
+		return
+	if theme == "woods":
+		_woods_light(i)
 		return
 	if a["type"] == "hall":
 		# not every stretch gets a bulb
@@ -1722,13 +1762,14 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	hinge.position = Vector3(-0.55, 0, 0.05)
 	hinge.rotation.y = -1.9
 	root.add_child(hinge)
-	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if theme in ["basement", "cellar"] else m["metal"], false, hinge)
+	var plain: bool = theme in ["basement", "cellar", "woods"]
+	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if plain else m["metal"], false, hinge)
 	var label := Label3D.new()
 	label.font_size = 96
 	label.pixel_size = 0.004
 	label.outline_size = 0
 	label.double_sided = true
-	if theme in ["basement", "cellar"]:
+	if plain:
 		label.text = "DOWN"
 		label.modulate = Color(0.75, 0.08, 0.05)
 		label.shaded = true
@@ -1755,9 +1796,342 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	root.add_child(label)
 
 
+# ---------------------------------------------------------------- the woods
+
+## A wood at night. Sober it is only trees: bark, brush, ferns and leaf litter, a moon up there
+## somewhere. High, it turns into the mushroom grove from the boss picture: trunks glow violet and
+## cyan, the brush lights up green, and the creek runs with paint.
+var wx := {}   # batches for the area being dressed: key -> [mesh, material, transforms, shadow]
+
+
+func _wpush(key: String, xf: Transform3D, shadow := true) -> void:
+	if not wx.has(key):
+		var mesh_key := key.rstrip("0123456789")
+		wx[key] = [kit[mesh_key], m[key if m.has(key) else mesh_key], [], shadow]
+	wx[key][2].append(xf)
+
+
+func _wflush() -> void:
+	for k in wx:
+		var mi := _multi(wx[k][0], wx[k][1], wx[k][2])
+		if mi != null and not wx[k][3]:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wx.clear()
+
+
+func _wkit() -> void:
+	if kit.has("bark"):
+		return
+	var c := CylinderMesh.new()
+	c.top_radius = 0.62
+	c.bottom_radius = 1.0
+	c.height = 1.0
+	c.radial_segments = 10
+	c.rings = 6
+	kit["bark"] = c
+	var s := SphereMesh.new()
+	s.radius = 0.5
+	s.height = 1.0
+	s.radial_segments = 7
+	s.rings = 4
+	kit["leaf"] = s
+	kit["moss"] = s
+	var rk := SphereMesh.new()
+	rk.radius = 0.5
+	rk.height = 1.0
+	rk.radial_segments = 6
+	rk.rings = 3
+	kit["rock"] = rk
+	kit["fern"] = _fern_mesh()
+
+
+## Seven fronds arcing up and out from the middle, both sides drawn.
+func _fern_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 7:
+		var a := k * TAU / 7.0 + (0.3 if k % 2 == 0 else -0.2)
+		var dir := Vector3(sin(a), 0, cos(a))
+		var side := dir.cross(Vector3.UP).normalized()
+		var reach := 0.65 + 0.15 * float(k % 3)
+		var prev := Vector3.ZERO
+		var wp := 0.0
+		for j in range(1, 6):
+			var f := j / 5.0
+			var p := dir * f * reach + Vector3(0, sin(f * PI * 0.85) * 0.42 * reach, 0)
+			var wd := sin(f * PI) * 0.11
+			var quad := [prev + side * wp, p + side * wd, prev - side * wp, p - side * wd]
+			for tri in [[0, 1, 2], [2, 1, 3]]:
+				for v in tri:
+					st.set_normal(Vector3.UP)
+					st.add_vertex(quad[v])
+				for v in [tri[0], tri[2], tri[1]]:
+					st.set_normal(Vector3.DOWN)
+					st.add_vertex(quad[v])
+			prev = p
+			wp = wd
+	return st.commit()
+
+
+func _moon() -> void:
+	var moon := DirectionalLight3D.new()
+	moon.light_color = Color(0.55, 0.66, 0.95)
+	moon.light_energy = 1.1
+	moon.shadow_enabled = true
+	moon.directional_shadow_max_distance = 40.0
+	moon.rotation = Vector3(deg_to_rad(-68.0), deg_to_rad(rng.randf_range(0.0, 360.0)), 0)
+	add_child(moon)
+
+
+## A tree. Most of them have no collider: they stand in the thicket at the edge.
+func _wtrunk(p: Vector3, r: float, hgt: float, collide := false) -> void:
+	var key := "bark%d" % (rng.randi() % 2)
+	var b := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf() * TAU, rng.randf_range(-0.04, 0.04)))
+	_wpush(key, Transform3D(b * Basis.from_scale(Vector3(r, hgt, r)), p + Vector3(0, hgt * 0.5 - 0.3, 0)))
+	# flared roots
+	_wpush(key, Transform3D(b * Basis.from_scale(Vector3(r * 1.7, 0.9, r * 1.7)), p + Vector3(0, 0.3, 0)))
+	if collide:
+		var sh := CylinderShape3D.new()
+		sh.radius = r * 1.05
+		sh.height = 4.0
+		_collider(here, sh, p + Vector3(0, 2.0, 0))
+
+
+## A clump of brush: s wide, hgt tall.
+func _wbush(p: Vector3, s: float, hgt: float, shadow := true) -> void:
+	# a few lumps, not one ball, so it reads as leaves and not a boulder
+	var key := "leaf%d" % (rng.randi() % 2)
+	for k in 4:
+		var e := rng.randf_range(0.55, 0.8) if k > 0 else 1.0
+		var off := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6)) * s if k > 0 else Vector3.ZERO
+		var hh := hgt * (e if k > 0 else 0.85)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4)))
+		_wpush(key, Transform3D(b * Basis.from_scale(Vector3(s * 1.5 * e, hh * 1.1, s * 1.3 * e)), p + off + Vector3(0, hh * 0.42 + (hgt - hh) * 0.6, 0)), shadow)
+
+
+func _wfern(p: Vector3, s: float) -> void:
+	_wpush("fern", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), p), false)
+
+
+func _decor_woods(i: int) -> void:
+	_wkit()
+	var a: Dictionary = plan.areas[i]
+	var h: float = a["h"]
+	var link: bool = plan.is_link(i)
+	# the edges: trunks crowding in, brush at their feet and canopy over the top, so a wall reads as woods
+	for w in _walls_of(i, 0.3):
+		var n: Vector3 = w["n"]
+		var along: Vector3 = w["along"]
+		var span: float = w["len"]
+		var x := -span * 0.5 + rng.randf_range(0.0, 0.8)
+		while x < span * 0.5:
+			var r := rng.randf_range(0.16, 0.48)
+			var out := rng.randf_range(-0.25, 0.05)
+			_wtrunk(w["mid"] + along * x + n * out, r, h + rng.randf_range(1.0, 5.0), r + out > 0.3)
+			x += rng.randf_range(0.9, 2.1)
+		x = -span * 0.5
+		while x < span * 0.5:
+			_wbush(w["mid"] + along * x + n * rng.randf_range(-0.2, 0.25), rng.randf_range(0.5, 1.1), rng.randf_range(0.5, 1.6))
+			if rng.randf() < 0.5:
+				_wfern(w["mid"] + along * (x + 0.4) + n * rng.randf_range(0.4, 0.9), rng.randf_range(0.6, 1.2))
+			x += rng.randf_range(0.6, 1.3)
+		x = -span * 0.5
+		while x < span * 0.5:
+			var s := rng.randf_range(1.8, 3.4)
+			var at: Vector3 = w["mid"] + along * x + n * rng.randf_range(-0.6, 1.6) + Vector3(0, h + rng.randf_range(-2.5, 0.6), 0)
+			_wpush("leaf%d" % (rng.randi() % 2), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.65, s * 1.5)), at), false)
+			x += rng.randf_range(1.4, 2.6)
+	for q in plan.islands:
+		if q["area"] != i:
+			continue
+		var r: Rect2i = q["rect"]
+		var c := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+		match q["kind"]:
+			"trunk":
+				var rad := 0.3 + 0.1 * rng.randf() if r.size.x == 1 else rng.randf_range(0.6, 0.85)
+				_wtrunk(c + Vector3(rng.randf_range(-0.1, 0.1), 0, rng.randf_range(-0.1, 0.1)), rad, h + rng.randf_range(1.0, 5.0), true)
+				var s := rng.randf_range(2.0, 3.5)
+				_wpush("leaf%d" % (rng.randi() % 2), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.6, s * 1.5)), c + Vector3(0, h + rng.randf_range(-1.5, 1.5), 0)), false)
+				for k in rng.randi_range(0, 3):
+					_wfern(c + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2)), rng.randf_range(0.5, 1.0))
+				if rng.randf() < 0.3:
+					for k in rng.randi_range(2, 5):
+						var an := rng.randf() * TAU
+						_shroom_model(c + Vector3(sin(an), 0, cos(an)) * (rad + 0.12), rng.randf_range(0.35, 0.8))
+			"bush":
+				# taller than you, so you can't see what's behind it
+				for x in range(r.position.x, r.end.x):
+					for y in range(r.position.y, r.end.y):
+						_wbush(Vector3(x + 0.5, 0, y + 0.5), rng.randf_range(0.75, 1.0), rng.randf_range(1.8, 2.4))
+				_collider(here, _shape_box(Vector3(r.size.x - 0.2, 2.0, r.size.y - 0.2)), c + Vector3(0, 1.0, 0))
+			"log":
+				_log(r)
+			"giant":
+				var neons := [Color(0.5, 0.08, 1.0), Color(0.08, 0.7, 1.0), Color(0.95, 0.12, 0.8), Color(0.35, 0.15, 1.0)]
+				var neon: Color = neons[rng.randi() % neons.size()]
+				_giant(c, r.size.x * rng.randf_range(0.26, 0.3), neon)
+				for k in rng.randi_range(2, 5):
+					_shroom_model(c + Vector3(rng.randf_range(-1.6, 1.6), 0, rng.randf_range(-1.6, 1.6)), rng.randf_range(0.6, 1.6))
+				if rng.randf() < 0.5:
+					var gl := OmniLight3D.new()
+					gl.light_color = neon
+					gl.light_energy = 0.0
+					gl.omni_range = 11.0
+					gl.position = c + Vector3(0, 3.0, 0)
+					here.add_child(gl)
+					high_lights.append([gl, 3.0])
+	if a.has("creek"):
+		_creek_water(i)
+	# the floor: ferns, stones, and a few mushrooms at the foot of the trees
+	var tiles := 0
+	for q in a["rects"] + a["alcoves"]:
+		tiles += q.get_area()
+	for k in tiles / (4 if link else 3):
+		var p := _any(i)
+		if plan.lane.has(plan.at(p)) and rng.randf() < 0.7:
+			continue
+		_wfern(p, rng.randf_range(0.45, 1.0))
+	for k in tiles / 25:
+		var p := _any(i)
+		var s := rng.randf_range(0.2, 0.55)
+		_wpush("rock", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(s * 1.4, s * 0.6, s)), p), false)
+	for k in rng.randi_range(0, 2):
+		var base := _wall_hug(i, 0.45)
+		for j in rng.randi_range(2, 6):
+			_shroom_model(base + Vector3(rng.randf_range(-0.35, 0.35), 0, rng.randf_range(-0.35, 0.35)), rng.randf_range(0.4, 1.1))
+	_wflush()
+
+
+## A fallen tree, waist high. You go round it or shoot over it.
+func _log(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.15
+	var rad := rng.randf_range(0.34, 0.46)
+	var root := _long(r, Vector3(l, rad * 1.8, rad * 2.0))
+	var lg := _cyl(rad * 0.9, rad, l, Vector3(0, rad * 0.88, 0), m["log"], false, root, 10)
+	lg.rotation.z = PI * 0.5
+	var moss := _sphere(0.5, 1.0, Vector3(rng.randf_range(-0.2, 0.2) * l, rad * 1.6, 0), m["moss"], root)
+	moss.scale = Vector3(l * 0.55, 0.18, rad * 1.5)
+	if rng.randf() < 0.6:
+		var st := _cyl(0.05, 0.08, 0.7, Vector3(rng.randf_range(-0.35, 0.35) * l, rad * 1.5, 0), m["log"], false, root, 6)
+		st.rotation = Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.6, 0.6))
+	for k in rng.randi_range(0, 4):
+		_shroom_model(Vector3(rng.randf_range(-0.45, 0.45) * l, rad * 1.65, rng.randf_range(-0.1, 0.1)), rng.randf_range(0.3, 0.6), root)
+
+
+## Black water sober, a river of paint high.
+func _creek_water(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var cr: Dictionary = a["creek"]
+	var r: Rect2i = a["main"]
+	var d: Vector2i = cr["d"]
+	var across_x: bool = d.y != 0   # the creek runs along x when you came in along z
+	var lo := float(r.position.x if across_x else r.position.y)
+	var hi := float(r.end.x if across_x else r.end.y)
+	var mid := float(cr["at"]) + 0.5
+	var s := lo + 1.3
+	while s < hi - 1.2:
+		var wob := sin(s * 0.45) * 0.8
+		var pm := PlaneMesh.new()
+		var wide := rng.randf_range(2.2, 3.2)
+		pm.size = Vector2(2.8, wide) if across_x else Vector2(wide, 2.8)
+		pm.subdivide_width = 3
+		pm.subdivide_depth = 3
+		var p := Vector3(s, 0, mid + wob) if across_x else Vector3(mid + wob, 0, s)
+		p.y = 0.012 + fmod(s, 3.0) * 0.003
+		var wm := _mi(pm, p, m["water"])
+		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if rng.randf() < 0.6:
+			var bank := Vector3(0, 0, 1) if across_x else Vector3(1, 0, 0)
+			var e := rng.randf_range(0.25, 0.5)
+			var rp := p + bank * (wide * 0.5 + 0.1) * (1.0 if rng.randf() < 0.5 else -1.0)
+			_wpush("rock", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(e * 1.5, e * 0.7, e)), Vector3(rp.x, 0, rp.z)), false)
+		s += 2.0
+
+
+## No lamps out here. A campfire somebody left, a lantern on a hook, or just the moon.
+func _woods_light(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	if plan.is_link(i) or i == 0:
+		if i == 0:
+			_lantern_post(area_center(i) + Vector3(2.5, 0, -2.0))
+		return
+	var roll := rng.randf()
+	var fire := 0.5 if a["type"] in ["clearing", "hollow", "exit"] else 0.2
+	if roll < fire:
+		var p = _spot(i, 1.1)
+		if p != null:
+			_campfire(i, p)
+			return
+	if roll < fire + 0.45:
+		_lantern_post(_wall_hug(i, 0.6))
+
+
+func _campfire(i: int, p: Vector3) -> void:
+	_solid(p, Vector2(0.7, 0.7))
+	_collider(here, _shape_box(Vector3(1.2, 0.4, 1.2)), p + Vector3(0, 0.2, 0))
+	for k in 9:
+		var an := k * TAU / 9.0
+		var e := rng.randf_range(0.18, 0.26)
+		_box(Vector3(e * 1.3, e, e), p + Vector3(sin(an), 0, cos(an)) * 0.62 + Vector3(0, e * 0.4, 0), m["rock"], false).rotation.y = an + rng.randf_range(-0.3, 0.3)
+	for k in 4:
+		var st := _cyl(0.06, 0.07, 0.9, p + Vector3(0, 0.18, 0), m["log"], false, null, 6)
+		st.rotation = Vector3(0, k * PI * 0.5 + 0.3, 1.25)
+	_sphere(0.32, 0.18, p + Vector3(0, 0.05, 0), G.emat(Color(1.0, 0.35, 0.08), 3.0))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.55, 0.22)
+	l.light_energy = 3.2
+	l.omni_range = 11.0
+	l.shadow_enabled = true
+	l.position = p + Vector3(0, 0.7, 0)
+	l.set_meta("base", 3.2)
+	here.add_child(l)
+	fire_lights.append(l)
+	# a log to sit on
+	if rng.randf() < 0.7:
+		var an := rng.randf() * TAU
+		var sp := p + Vector3(sin(an), 0, cos(an)) * 1.9
+		if _fits(i, sp, 0.6):
+			var lg := _cyl(0.22, 0.24, 1.6, sp + Vector3(0, 0.22, 0), m["log"], false, null, 8)
+			lg.rotation = Vector3(0, an, PI * 0.5)
+
+
+## An old hurricane lantern hanging off a shepherd's hook.
+func _lantern_post(p: Vector3) -> void:
+	_cyl(0.025, 0.03, 2.3, p + Vector3(0, 1.15, 0), m["metal"])
+	var arm := _cyl(0.02, 0.02, 0.45, p + Vector3(0.2, 2.28, 0), m["metal"])
+	arm.rotation.z = PI * 0.5
+	var at := p + Vector3(0.42, 1.98, 0)
+	_cyl(0.07, 0.09, 0.22, at, G.emat(Color(1.0, 0.7, 0.35), 3.0))
+	_cyl(0.1, 0.1, 0.04, at + Vector3(0, 0.13, 0), m["metal"])
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.68, 0.38)
+	l.light_energy = 2.2
+	l.omni_range = 9.0
+	l.shadow_enabled = true
+	l.position = at
+	l.set_meta("base", 2.2)
+	here.add_child(l)
+	fire_lights.append(l)
+
+
+## A short stake with a lantern on it, marking the trail on.
+func _stake_lantern(p: Vector3) -> void:
+	_cyl(0.035, 0.04, 1.15, p + Vector3(0, 0.57, 0), m["wood"])
+	var at := p + Vector3(0, 1.28, 0)
+	_cyl(0.06, 0.075, 0.18, at, G.emat(Color(1.0, 0.7, 0.35), 3.0))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.68, 0.38)
+	l.light_energy = 1.3
+	l.omni_range = 6.5
+	l.position = at
+	l.set_meta("base", 1.3)
+	here.add_child(l)
+	fire_lights.append(l)
+
+
 # ---------------------------------------------------------------- contents
 
-const MOTH_CHANCE := {"basement": 0.15, "laundry": 0.45, "theater": 0.25}
+const MOTH_CHANCE := {"basement": 0.15, "laundry": 0.45, "theater": 0.25, "woods": 0.4}
 
 func _spawn_contents() -> void:
 	for i in range(1, plan.areas.size() - 1):

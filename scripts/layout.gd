@@ -26,7 +26,17 @@ const THEMES := {
 		"lobby": [2.0, 14, 20, 11, 15, true],       # counters and columns
 		"backstage": [2.5, 13, 17, 13, 18, true],   # a mess of painted scenery
 	}},
+	# walls are thicket, there is no ceiling. trails wind between clearings
+	"woods": {"halls": 0.6, "bends": [1, 2], "width": [3, 4], "rooms": {
+		"hollow": [0.6, 6, 8, 6, 8, false],
+		"clearing": [1.6, 12, 16, 12, 16, true],    # open, a few trunks, a fallen log
+		"grove": [3.0, 13, 18, 13, 18, true],       # trunks everywhere, bushes between
+		"thicket": [2.0, 11, 15, 12, 16, true],     # brush you can't see through, bays
+		"creek": [1.4, 13, 18, 12, 16, true],       # a stream across it, logs to go round
+		"fungal": [1.2, 14, 18, 14, 18, true],      # pale mushrooms as tall as the trees
+	}},
 }
+const WOODS_H := 9.0
 
 var rng: RandomNumberGenerator
 var theme := ""
@@ -62,7 +72,7 @@ func generate(p_rng: RandomNumberGenerator, p_theme: String, p_floor: int) -> bo
 		for a in areas:
 			if a["type"] == "hall":
 				_niches(a)
-			elif not a["type"] in ["door", "start", "exit", "closet"]:
+			elif not a["type"] in ["door", "start", "exit", "closet", "hollow"]:
 				_side_rooms(a)
 		islands.clear()
 		isl.clear()
@@ -135,6 +145,8 @@ func _pick(last: String) -> String:
 
 func _height(type: String) -> float:
 	match theme:
+		"woods":
+			return WOODS_H   # all one height, so no lintels: it's open sky
 		"laundry":
 			if type == "hall":
 				return 2.8
@@ -452,6 +464,49 @@ func _fill(a: Dictionary) -> void:
 			_scatter(a, big / 12, "wall", Vector2i(1, 1), Vector2i(2, 2))
 		"backstage":
 			_scatter(a, big / 9, "flat", Vector2i(1, 3), Vector2i(1, 5))
+		"clearing":
+			_scatter(a, big / 40, "trunk", Vector2i(1, 1), Vector2i(2, 2))
+			_scatter(a, 2, "log", Vector2i(1, 4), Vector2i(1, 6))
+			_scatter(a, big / 50, "bush", Vector2i(2, 2), Vector2i(2, 3))
+		"grove":
+			_scatter(a, big / 6, "trunk", Vector2i(1, 1), Vector2i(2, 2))
+			_scatter(a, big / 30, "bush", Vector2i(2, 2), Vector2i(2, 4))
+		"thicket":
+			_bays(a, 6)
+			_scatter(a, big / 10, "bush", Vector2i(2, 2), Vector2i(3, 5))
+			_scatter(a, big / 25, "trunk", Vector2i(1, 1), Vector2i(1, 1))
+		"creek":
+			_creek(a)
+			_scatter(a, big / 22, "trunk", Vector2i(1, 1), Vector2i(2, 2))
+			_scatter(a, big / 30, "bush", Vector2i(2, 2), Vector2i(2, 3))
+		"fungal":
+			_scatter(a, big / 22, "giant", Vector2i(2, 2), Vector2i(3, 3))
+			_scatter(a, big / 25, "trunk", Vector2i(1, 1), Vector2i(1, 1))
+			_scatter(a, 2, "log", Vector2i(1, 3), Vector2i(1, 5))
+
+
+## A stream running across the room, the long way round from where you came in. The water is
+## just floor you can wade; fallen logs lie along it to break it up.
+func _creek(a: Dictionary) -> void:
+	var r: Rect2i = a["main"]
+	var d: Vector2i = a["in"]
+	var dep := r.size.x if d.x != 0 else r.size.y
+	var k := dep / 2 + rng.randi_range(-1, 1)
+	var first := r.position if _side(d) > 0 else r.end - Vector2i.ONE
+	var p0 := (first.x if d.x != 0 else first.y) + _side(d) * k
+	a["creek"] = {"along": Vector2i(absi(d.y), absi(d.x)), "at": p0, "d": d}
+	var lat := r.position.y if d.x != 0 else r.position.x
+	var w := r.size.y if d.x != 0 else r.size.x
+	var x := 1 + rng.randi_range(0, 2)
+	while x < w - 4:
+		var n := rng.randi_range(3, 5)
+		var off := rng.randi_range(-3, 3)
+		if off == 0:
+			off = 2
+		var q := _strip(d, p0 + _side(d) * off, 1, lat + x, mini(n, w - 1 - x))
+		if rng.randf() < 0.6 and _open(a, q):
+			_island(a, q, "log")
+		x += n + rng.randi_range(2, 4)
 
 
 func _zigzag(a: Dictionary) -> void:

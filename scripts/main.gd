@@ -164,7 +164,13 @@ func _setup_canvas() -> void:
 
 
 func _apply_theme(theme: String) -> void:
+	env.background_color = Color(0.02, 0.03, 0.05) if theme == "woods" else Color.BLACK   # night sky
 	match theme:
+		"woods":
+			env.ambient_light_color = Color(0.32, 0.4, 0.52)
+			env.ambient_light_energy = 0.6
+			base_fog = Color(0.03, 0.045, 0.065)
+			env.fog_density = 0.045
 		"basement":
 			env.ambient_light_color = Color(0.45, 0.35, 0.28)
 			env.ambient_light_energy = 0.35
