@@ -13,6 +13,7 @@ var checked := false
 
 
 func _ready() -> void:
+	add_to_group("bullet_pickup")
 	collision_layer = 8
 	collision_mask = 1
 	mass = 0.2

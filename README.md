@@ -27,6 +27,6 @@ Everything (levels, models, sound, music) is generated in code. There are no ass
 - `scripts/` game code (GDScript): `main.gd` runs the game, `level.gd` builds floors, `player.gd`, `enemy.gd`, `npc.gd`, `sfx.gd` (procedural audio)
 - `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), enemies, cinema screen
 
-Start on a later floor: `play.bat 4` starts in the woods, `play.bat 5` goes straight to the boss.
+Start on a later floor: `play.bat 4` goes straight to the boss, `play.bat 5` starts in the woods.
 
 Test screenshot: `Godot_v4.7.2-stable_win64.exe --path . -- --shot=out.png --floor=2 --fumes=0.7`

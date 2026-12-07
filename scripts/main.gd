@@ -529,7 +529,8 @@ func _start_shot() -> void:
 			for e in enemies.duplicate():
 				e.queue_free()
 			enemies.clear()
-			var k: int = {"rat": Enemy.Kind.RAT, "moth": Enemy.Kind.MOTH, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH}[hit_kind]
+			var k: int = {"rat": Enemy.Kind.RAT, "moth": Enemy.Kind.MOTH, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH,
+				"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER}[hit_kind]
 			var at: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -5.0)
 			spawn_enemy(k, Vector3(at.x, 0.1 if k != Enemy.Kind.MOTH else 2.5, at.z))
 			enemies[-1].active = true
@@ -552,6 +553,56 @@ func _start_shot() -> void:
 	if "--bullets" in args:   # a few dropped rounds just out of grabbing range
 		for k in 5:
 			spawn_bullet_pickup(player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3((k - 2) * 0.9, 0.3, -4.5 - k * 0.4), Vector3.ZERO)
+	var fwd := Basis(Vector3.UP, shot_yaw)
+	for a in args:
+		if a.begins_with("--critter="):   # one of them standing 3 m ahead under a light, to look at
+			for e in enemies.duplicate():
+				e.queue_free()
+			enemies.clear()
+			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "owl": Enemy.Kind.OWL}[a.substr(10)]
+			var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.2 if kk != Enemy.Kind.DEER else -4.5)
+			spawn_enemy(kk, at + Vector3(0, 1.6 if kk == Enemy.Kind.OWL else 0.0, 0))
+			enemies[-1].rotation.y = shot_yaw + PI * 0.75
+			var l := OmniLight3D.new()
+			l.light_energy = 2.5
+			l.omni_range = 7.0
+			world.add_child(l)
+			l.global_position = at + Vector3(1.5, 3.0, 1.0)
+	if "--raccoon" in args:   # five dropped bullets ahead, a raccoon off to the side
+		peace = false
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		for k in 5:
+			spawn_bullet_pickup(player.global_position + fwd * Vector3((k - 2) * 0.8, 0.3, -6.0), Vector3.ZERO)
+		spawn_enemy(Enemy.Kind.RACCOON, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(-3.5, 0, -3.0))
+	if "--deer" in args:   # a deer 10 m ahead. look at it 3 s, turn your back 3 s, look again
+		peace = false
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		spawn_enemy(Enemy.Kind.DEER, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -9.0))
+		enemies[-1].active = true
+	if "--owl" in args:   # an owl looking away on a post 7 m ahead, two sleeping rats behind it
+		peace = false
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -7.0)
+		spawn_enemy(Enemy.Kind.OWL, at + Vector3(0, 3.2, 0))
+		enemies[-1].rotation.y = shot_yaw   # facing the way you do: away from you
+		enemies[-1].head_turn = 0.0
+		for k in 2:   # behind a crate so they can't see you themselves
+			spawn_enemy(Enemy.Kind.RAT, at + fwd * Vector3(k * 1.0 - 0.5, 0, -3.0))
+		var crate := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(4.0, 2.5, 0.4)
+		cs.shape = bs
+		crate.add_child(cs)
+		world.add_child(crate)
+		crate.global_position = at + fwd * Vector3(0, 1.25, -1.8)
+		crate.rotation.y = shot_yaw
 	if "--moths" in args:   # a roost of three a little way ahead of you
 		peace = false
 		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
@@ -615,6 +666,43 @@ func _shot_tick() -> void:
 		print("[Info] t=%.1fs hp %.0f, trapped %.1f s, pos %s" % [shot_frames / 60.0, player.hp, player.trapped, str(player.global_position.snapped(Vector3.ONE * 0.1))])
 		if shot_frames == 200:
 			player.bot_wish = Vector3.ZERO
+	var cl := OS.get_cmdline_user_args()
+	if "--raccoon" in cl and shot_frames % 60 == 0:
+		var st := []
+		for e in enemies:
+			if e.kind == Enemy.Kind.RACCOON:
+				st.append("carrying %d, %.1f m from den" % [e.carried, e.global_position.distance_to(e.den)])
+		var loose := 0
+		var stash := 0
+		for b in get_tree().get_nodes_in_group("bullet_pickup"):
+			if b.has_meta("stash"):
+				stash += 1
+			else:
+				loose += 1
+		print("[Info] t=%.0fs raccoon %s; bullets loose %d, in its stash %d" % [shot_frames / 60.0, ", ".join(st), loose, stash])
+	if "--deer" in cl:
+		var turned := shot_frames > 180 and shot_frames <= 360
+		player.yaw = shot_yaw + (PI if turned else 0.0)
+		player.hp = 100.0 if shot_frames < 170 else player.hp
+		if shot_frames % 30 == 0:
+			for e in enemies:
+				if e.kind == Enemy.Kind.DEER:
+					print("[Info] t=%.1fs %s: deer %.1f m away, hp %.0f" % [shot_frames / 60.0, "back turned" if turned else "looking at it", e.global_position.distance_to(player.global_position), player.hp])
+	if "--owl" in cl:
+		if shot_frames == 150:   # it turns round
+			for e in enemies:
+				if e.kind == Enemy.Kind.OWL:
+					e.head_turn = PI
+					e.turn_wait = 99.0
+		if shot_frames % 30 == 0:
+			var awake := 0
+			var notice := 0.0
+			for e in enemies:
+				if e.kind == Enemy.Kind.RAT and e.active:
+					awake += 1
+				if e.kind == Enemy.Kind.OWL:
+					notice = e.notice
+			print("[Info] t=%.1fs owl notice %.2f, rats awake %d" % [shot_frames / 60.0, notice, awake])
 	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
 		var st := []
 		for e in enemies:

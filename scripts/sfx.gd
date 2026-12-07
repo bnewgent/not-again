@@ -105,6 +105,11 @@ static func build_all() -> Dictionary:
 	d["splat"] = wav(_splat())
 	d["fizzle"] = wav(_fizzle())
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
+	# a stick breaking underfoot somewhere behind you
+	d["twig"] = wav(concat([add_noise(tone(0.03, 1600, 900, 1, 110, 0.15), r, 0.9, 140, 0.15), buf(0.04),
+		add_noise(tone(0.02, 1200, 800, 1, 150, 0.08), r, 0.6, 180, 0.2)]))
+	# raccoon chatter: quick little churrs
+	d["chitter"] = wav(concat([tone(0.05, 1500, 1100, 2, 30, 0.2), buf(0.02), tone(0.05, 1700, 1200, 2, 30, 0.18), buf(0.02), tone(0.07, 1400, 900, 2, 25, 0.2)]))
 	return d
 
 

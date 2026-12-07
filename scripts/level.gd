@@ -2209,6 +2209,12 @@ func _room_enemies(i: int) -> void:
 			for k in rng.randi_range(2, 3):
 				G.main.spawn_enemy(Enemy.Kind.MOTH, mp + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
 			left -= 2
+	left -= _woods_animals(i, door)
+	if i > 2 and theme != "woods" and rng.randf() < 0.12:
+		var rp = _hidden(i, door, null)   # the odd raccoon indoors too
+		if rp != null:
+			G.main.spawn_enemy(Enemy.Kind.RACCOON, rp)
+			left -= 1
 	for k in roundi(left * rng.randf_range(0.2, 0.4)):
 		var sp = _hidden(i, door, null)
 		if sp != null:
@@ -2231,6 +2237,59 @@ func _room_enemies(i: int) -> void:
 					_reserve(i, _rect_at(p, 0.4))
 					G.main.spawn_enemy(Enemy.Kind.RAT, p)
 					break
+
+
+## Out in the woods: a raccoon's den, a deer at the far edge, an owl up a tree. Returns how many.
+func _woods_animals(i: int, door: Vector3) -> int:
+	if theme != "woods":
+		return 0
+	var n := 0
+	if rng.randf() < 0.35:
+		var rp = _hidden(i, door, null)
+		if rp != null:
+			G.main.spawn_enemy(Enemy.Kind.RACCOON, rp)
+			n += 1
+	if plan.areas[i]["type"] in ["clearing", "grove", "fungal", "creek"] and rng.randf() < 0.35:
+		var best = null
+		var bd := 0.0
+		for k in 6:   # as far from where you come in as it can get
+			var dp = _hidden(i, door, null)
+			if dp != null and dp.distance_to(door) > bd:
+				best = dp
+				bd = dp.distance_to(door)
+		if best != null:
+			G.main.spawn_enemy(Enemy.Kind.DEER, best)
+			n += 1
+	if rng.randf() < 0.4 and _owl_perch(i):
+		n += 1
+	return n
+
+
+## On a branch off one of the room's trees, or on top of a dead snag if there isn't one.
+func _owl_perch(i: int) -> bool:
+	var mid := area_center(i)
+	var trunks: Array = plan.islands.filter(func(q): return q["area"] == i and q["kind"] == "trunk")
+	var at: Vector3
+	var face: Vector3
+	if not trunks.is_empty():
+		var r: Rect2i = trunks[rng.randi() % trunks.size()]["rect"]
+		var c := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+		var out := (mid - c).normalized() if c.distance_to(mid) > 0.5 else Vector3(1, 0, 0)
+		at = c + out * (r.size.x * 0.4 + 0.75) + Vector3(0, 3.3, 0)
+		var br := _cyl(0.06, 0.1, r.size.x * 0.4 + 1.0, c + out * (r.size.x * 0.2 + 0.5) + Vector3(0, 3.22, 0), m["log"])
+		br.basis = Basis(Vector3.UP, out, Vector3.UP.cross(out))   # lying along `out`
+		face = out
+	else:
+		var sp = _spot(i, 0.5)
+		if sp == null:
+			return false
+		_solid(sp, Vector2(0.4, 0.4))
+		_cyl(0.18, 0.3, 3.3, sp + Vector3(0, 1.65, 0), m["log"], true, null, 8)
+		at = sp + Vector3(0, 3.3, 0)
+		face = (mid - sp).normalized()
+	G.main.spawn_enemy(Enemy.Kind.OWL, at - Vector3(0, 0.1, 0))
+	G.main.enemies[-1].rotation.y = atan2(-face.x, -face.z)
+	return true
 
 
 ## A spot you can't see from `eye`: beside the doorway, behind a wall, past the corner.

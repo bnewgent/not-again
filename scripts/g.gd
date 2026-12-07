@@ -52,7 +52,7 @@ func enemy_time_scale() -> float:
 
 
 func theme_for(n: int) -> String:
-	return ["basement", "laundry", "theater", "woods", "cellar"][(n - 1) % 5]
+	return ["basement", "laundry", "theater", "cellar", "woods"][(n - 1) % 5]
 
 
 func floor_title(n: int) -> String:
@@ -60,7 +60,7 @@ func floor_title(n: int) -> String:
 		"basement": "THE BASEMENT",
 		"laundry": "THE LAUNDRY ROOM",
 		"theater": "THE CINEMA (WHERE THE LAUNDRY ROOM WAS)",
-		"woods": "THE WOODS (BEHIND THE SCREEN)",
+		"woods": "THE WOODS (PAST THE CELLAR)",
 		"cellar": "THE ROOT CELLAR",
 	}
 	var s: String = names[theme_for(n)]

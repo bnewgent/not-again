@@ -1,8 +1,9 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats, spore shrooms, dust moths, and the small roaches the boss sheds.
+## Glitch rats, spore shrooms, dust moths, the small roaches the boss sheds, and out in the woods
+## raccoons that steal your bullets, deer that only move when you're not looking, and owls that tell.
 
-enum Kind { RAT, SHROOM, MOTH, ROACH }
+enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER, OWL }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const CLOUD := preload("res://scripts/spore_cloud.gd")
@@ -50,6 +51,33 @@ var moth_t := 0.0
 var swoop_to := Vector3.ZERO
 var bit := false
 
+# raccoon: goes for any bullet lying about and takes it home
+const LOOT_RANGE := 18.0
+var den := Vector3.ZERO
+var carried := 0
+var loot = null              # the BulletPickup it's after
+var look_t := 0.0
+var wander := Vector3.ZERO
+var wander_t := 0.0
+static var told_t := 0       # ms, so a raid doesn't fill the screen with messages
+
+# deer: still as a photo while you look at it. look away and it comes
+var deer_back := 0.0         # after a hit, it bounds off for a bit
+var step_t := 0.0
+var legs: Array = []
+
+# owl: sits up a tree turning its head. if it sees you, everything near hears about it
+const OWL_FOV := 0.72        # cos of the half-angle it sees in
+const OWL_RANGE := 24.0
+const OWL_NOTICE := 0.6      # seconds in its eyes before it shrieks
+var head: Node3D
+var head_turn := 0.0
+var turn_wait := 0.0
+var notice := 0.0
+var shriek_cd := 0.0
+var gaze: SpotLight3D
+var owl_eye := G.emat(Color(1.0, 0.75, 0.2), 0.5)
+
 
 func _ready() -> void:
 	seed_v = randf() * 100.0
@@ -82,6 +110,22 @@ func _ready() -> void:
 			collision_mask = 1
 			position.y = randf_range(1.9, 2.3)
 			roost = position
+		Kind.RACCOON:
+			_build_raccoon()
+			hp = 45.0 * mult
+			speed = 5.4      # you can run one down
+			bite = 12.0
+			den = position
+		Kind.DEER:
+			_build_deer()
+			hp = 150.0 * mult   # two rounds sober, one if you're high
+			speed = 7.0         # faster than you. only while you're not looking at it
+			bite = 25.0
+		Kind.OWL:
+			_build_owl()
+			hp = 30.0
+			collision_mask = 0  # perched, never moves
+			head_turn = randf_range(-2.0, 2.0)
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -256,6 +300,127 @@ func _build_moth() -> void:
 	_shape(sh, Vector3.ZERO)
 
 
+## Grey and fat, black mask, ringed tail. High, the mask is a neon band.
+func _build_raccoon() -> void:
+	col = Color(0.2, 0.9, 1.0)
+	var fur := _glitch_mat(Color(0.6, 0.3, 1.0), 1.3, Color(0.36, 0.34, 0.31))
+	var pale := _glitch_mat(Color(0.9, 0.9, 1.0), 1.0, Color(0.68, 0.66, 0.6))
+	var dark := _glitch_mat(Color(0.1, 1.0, 1.0), 2.6, Color(0.05, 0.05, 0.05))
+	_part(_sph(0.3, 0.6), fur, Vector3(0, 0.36, 0.05)).scale = Vector3(1.0, 0.8, 1.35)
+	_part(_sph(0.2, 0.4), fur, Vector3(0, 0.45, -0.38)).scale = Vector3(1.05, 0.9, 0.95)
+	_part(_sph(0.14, 0.28), pale, Vector3(0, 0.44, -0.5)).scale = Vector3(1.2, 0.75, 0.9)
+	_part(_sph(0.07, 0.14), pale, Vector3(0, 0.39, -0.63)).scale = Vector3(0.8, 0.7, 1.4)
+	_part(_sph(0.025, 0.05), _black(), Vector3(0, 0.41, -0.73), Vector3.ZERO, false)
+	_part(_box(Vector3(0.34, 0.075, 0.1)), dark, Vector3(0, 0.49, -0.5))   # the mask
+	for sx in [-1.0, 1.0]:
+		_part(_sph(0.025, 0.05), G.emat(Color(1.0, 0.85, 0.5), 0.35), Vector3(sx * 0.07, 0.5, -0.56), Vector3.ZERO, false)
+		_part(_box(Vector3(0.09, 0.1, 0.04)), fur, Vector3(sx * 0.12, 0.62, -0.36), Vector3(0, 0, sx * 0.3))
+		for lz in [-0.22, 0.26]:
+			var leg := _part(_box(Vector3(0.09, 0.22, 0.09)), dark if lz < 0 else fur, Vector3(sx * 0.17, 0.11, lz))
+			legs.append(leg)
+	for k in 6:   # ringed tail
+		_part(_sph(0.085 - k * 0.006, 0.15), dark if k % 2 == 0 else fur, Vector3(0, 0.36 - k * 0.02, 0.45 + k * 0.1))
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(0.5, 0.6, 1.0)
+	_shape(sh, Vector3(0, 0.32, 0))
+
+
+## A whitetail doe or buck. Sober it's a deer, eyes catching the light. High, the antlers burn.
+func _build_deer() -> void:
+	col = Color(1.0, 0.25, 0.7)
+	var hide := _glitch_mat(Color(1.0, 0.5, 0.2), 1.0, Color(0.36, 0.25, 0.15))
+	var belly := _glitch_mat(Color(1.0, 0.8, 0.6), 0.8, Color(0.62, 0.56, 0.48))
+	var horn := _glitch_mat(Color(1.0, 0.2, 0.8), 3.2, Color(0.5, 0.45, 0.36))
+	_part(_box(Vector3(0.5, 0.55, 1.25)), hide, Vector3(0, 1.12, 0))
+	_part(_box(Vector3(0.44, 0.15, 1.0)), belly, Vector3(0, 0.86, 0))
+	_part(_box(Vector3(0.2, 0.62, 0.24)), hide, Vector3(0, 1.48, -0.6), Vector3(0.55, 0, 0))
+	head = Node3D.new()
+	head.position = Vector3(0, 1.78, -0.78)
+	model.add_child(head)
+	var hp_ := [[_box(Vector3(0.22, 0.24, 0.36)), hide, Vector3(0, 0, -0.08)], [_box(Vector3(0.14, 0.14, 0.18)), hide, Vector3(0, -0.04, -0.33)],
+		[_box(Vector3(0.08, 0.06, 0.05)), _black(), Vector3(0, -0.02, -0.43)]]
+	for q in hp_:
+		var mi := _part(q[0], q[1], Vector3.ZERO)
+		mi.reparent(head, false)
+		mi.position = q[2]
+	for sx in [-1.0, 1.0]:
+		# eyeshine: a real deer's eyes throw the light back at you
+		var eye := _part(_sph(0.03, 0.06), G.emat(Color(0.75, 1.0, 0.85), 0.9), Vector3.ZERO, Vector3.ZERO, false)
+		eye.reparent(head, false)
+		eye.position = Vector3(sx * 0.11, 0.05, -0.16)
+		var ear := _part(_box(Vector3(0.06, 0.2, 0.12)), hide, Vector3.ZERO)
+		ear.reparent(head, false)
+		ear.position = Vector3(sx * 0.14, 0.16, 0.04)
+		ear.rotation.z = -sx * 0.7
+		# antlers: a beam curving forward with three tines
+		var beam := _part(_box(Vector3(0.04, 0.04, 0.42)), horn, Vector3.ZERO)
+		beam.reparent(head, false)
+		beam.position = Vector3(sx * 0.15, 0.32, -0.04)
+		beam.rotation = Vector3(0.5, sx * 0.35, 0)
+		var base := _part(_box(Vector3(0.04, 0.24, 0.04)), horn, Vector3.ZERO)
+		base.reparent(head, false)
+		base.position = Vector3(sx * 0.1, 0.2, 0.06)
+		base.rotation.z = -sx * 0.4
+		for k in 3:
+			var tine := _part(_box(Vector3(0.03, 0.2 - k * 0.03, 0.03)), horn, Vector3.ZERO)
+			tine.reparent(head, false)
+			tine.position = Vector3(sx * (0.16 + k * 0.03), 0.42 + k * 0.02, 0.06 - k * 0.12)
+			tine.rotation.z = -sx * 0.15
+		for lz in [-0.5, 0.5]:
+			var leg := _part(_box(Vector3(0.08, 0.86, 0.08)), hide, Vector3(sx * 0.17, 0.43, lz))
+			legs.append(leg)
+	_part(_box(Vector3(0.12, 0.2, 0.06)), belly, Vector3(0, 1.3, 0.64), Vector3(-0.5, 0, 0))
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(0.55, 1.5, 1.35)
+	_shape(sh, Vector3(0, 1.05, -0.05))
+	var sh2 := BoxShape3D.new()
+	sh2.size = Vector3(0.35, 0.5, 0.5)
+	_shape(sh2, Vector3(0, 1.75, -0.8))
+
+
+## A great horned owl. Ear tufts, a pale face, eyes that catch the light. High, you can see where
+## it's looking: its gaze lights the ground.
+func _build_owl() -> void:
+	col = Color(1.0, 0.8, 0.2)
+	var feather := _glitch_mat(Color(1.0, 0.6, 0.1), 1.2, Color(0.33, 0.25, 0.17))
+	var face := _glitch_mat(Color(1.0, 0.9, 0.3), 1.8, Color(0.58, 0.5, 0.38))
+	_part(_sph(0.24, 0.6), feather, Vector3(0, 0.3, 0)).scale = Vector3(1.0, 1.0, 0.9)
+	_part(_sph(0.16, 0.2), face, Vector3(0, 0.22, -0.1)).scale = Vector3(1.0, 1.4, 0.6)   # pale chest
+	for sx in [-1.0, 1.0]:
+		var w := _part(_sph(0.12, 0.5), feather, Vector3(sx * 0.2, 0.3, 0.03))
+		w.scale = Vector3(0.6, 1.0, 1.0)
+		_part(_box(Vector3(0.04, 0.08, 0.04)), _black(), Vector3(sx * 0.07, 0.02, -0.05))
+	head = Node3D.new()
+	head.position = Vector3(0, 0.66, 0)
+	model.add_child(head)
+	var parts := [[_sph(0.2, 0.36), feather, Vector3.ZERO, Vector3(1.0, 1.0, 0.95)], [_sph(0.17, 0.34), face, Vector3(0, -0.01, -0.12), Vector3(1.0, 0.95, 0.4)],
+		[_box(Vector3(0.04, 0.08, 0.05)), _black(), Vector3(0, -0.06, -0.21), Vector3.ONE]]
+	for q in parts:
+		var mi := _part(q[0], q[1], Vector3.ZERO)
+		mi.reparent(head, false)
+		mi.position = q[2]
+		mi.scale = q[3]
+	for sx in [-1.0, 1.0]:
+		var e := _part(_sph(0.045, 0.09), owl_eye, Vector3.ZERO, Vector3.ZERO, false)
+		e.reparent(head, false)
+		e.position = Vector3(sx * 0.075, 0.03, -0.18)
+		var tuft := _part(_box(Vector3(0.05, 0.14, 0.04)), feather, Vector3.ZERO)
+		tuft.reparent(head, false)
+		tuft.position = Vector3(sx * 0.12, 0.2, -0.02)
+		tuft.rotation.z = -sx * 0.3
+	gaze = SpotLight3D.new()
+	gaze.light_color = Color(1.0, 0.75, 0.25)
+	gaze.light_energy = 0.0
+	gaze.spot_range = OWL_RANGE
+	gaze.spot_angle = rad_to_deg(acos(OWL_FOV))
+	gaze.position = Vector3(0, 0, -0.2)
+	gaze.rotation.x = -0.35
+	head.add_child(gaze)
+	var sh := SphereShape3D.new()
+	sh.radius = 0.36
+	_shape(sh, Vector3(0, 0.4, 0))
+
+
 func _black() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0, 0, 0)
@@ -284,7 +449,7 @@ func _physics_process(delta: float) -> void:
 	var to_p: Vector3 = p.global_position - global_position
 	var flat := Vector3(to_p.x, 0, to_p.z)
 	var dist := flat.length()
-	if not active and not G.main.peace:
+	if not active and not G.main.peace and kind != Kind.OWL:
 		if dist < (14.0 if kind == Kind.MOTH else 22.0) and _los(p):   # it has to actually see you. no hearing through walls
 			_wake()
 	match kind:
@@ -294,6 +459,12 @@ func _physics_process(delta: float) -> void:
 			_ai_shroom(dt, p, dist, flat)
 		Kind.MOTH:
 			_ai_moth(dt, ts, p, flat)
+		Kind.RACCOON:
+			_ai_raccoon(delta, dt, ts, p, dist)
+		Kind.DEER:
+			_ai_deer(delta, dt, ts, p, dist, flat)
+		Kind.OWL:
+			_ai_owl(dt, p)
 	if global_position.y < -30.0:
 		G.main.enemies.erase(self)
 		queue_free()
@@ -469,6 +640,201 @@ func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
 		w[0].rotation.z = w[1] * (0.12 + sin(t * flap - w[2]) * spread)
 
 
+## Walk toward goal along the floor plan.
+func _walk(goal: Vector3, spd: float, delta: float, dt: float, ts: float) -> Vector3:
+	path_t -= dt
+	if path_t <= 0.0:
+		path_t = 0.25
+		waypoint = G.level.next_waypoint(global_position, goal)
+	var dir := waypoint - global_position
+	dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.05 else Vector3.ZERO
+	knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
+	velocity.x = dir.x * spd * ts + knock.x
+	velocity.z = dir.z * spd * ts + knock.z
+	velocity.y -= 20.0 * delta
+	move_and_slide()
+	_face(dir)
+	return dir
+
+
+## Doesn't care about you until you're on top of it or you hurt it. Cares a lot about any bullet
+## lying on the floor: runs to it, picks it up and takes it back to its den, up to three at a time.
+## Its den is where it started. Kill it and it drops what it's carrying; its stash stays at the den.
+func _ai_raccoon(delta: float, dt: float, ts: float, p, dist: float) -> void:
+	look_t -= dt
+	wander_t -= dt
+	if loot != null and (not is_instance_valid(loot) or loot.coming):
+		loot = null
+	if look_t <= 0.0:
+		look_t = 0.3
+		if loot == null and carried < 3 and not G.main.peace:
+			loot = _find_loot()
+	var goal: Vector3
+	var spd := speed
+	var fight: bool = active and dist < 4.0 and carried == 0 and loot == null
+	if fight:
+		goal = p.global_position   # cornered, or you hit it: it fights
+	elif loot != null:
+		goal = loot.global_position
+	elif carried > 0:
+		goal = den
+	else:
+		if wander_t <= 0.0:
+			wander_t = randf_range(1.5, 4.0)
+			wander = den + Vector3(randf_range(-2.0, 2.0), 0, randf_range(-2.0, 2.0))
+		goal = wander
+		spd = speed * 0.3
+	var moving := goal.distance_to(global_position) > 0.4
+	if moving:
+		_walk(goal, spd, delta, dt, ts)
+	else:
+		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		move_and_slide()
+	model.position.y = absf(sin(t * 14.0)) * 0.05 if moving and spd > 2.0 else 0.0
+	if loot != null and global_position.distance_to(loot.global_position) < 0.75:
+		loot.queue_free()
+		loot = null
+		carried += 1
+		G.play("chitter", global_position, 0.0, randf_range(0.9, 1.15))
+		if dist < 18.0 and Time.get_ticks_msec() - told_t > 6000:
+			told_t = Time.get_ticks_msec()
+			G.main.hud.flash_msg("a raccoon took one of your bullets.")
+	if carried > 0 and loot == null and global_position.distance_to(Vector3(den.x, global_position.y, den.z)) < 0.8:
+		for k in carried:
+			var b := BulletPickup.new()
+			b.set_meta("stash", true)   # its own pile. it leaves those alone
+			b.position = den + Vector3(randf_range(-0.35, 0.35), 0.15, randf_range(-0.35, 0.35))
+			G.main.world.add_child(b)
+		carried = 0
+		G.play("chitter", global_position, -3.0, 0.8)
+	if fight and dist < 1.2 and attack_cd <= 0.0:
+		p.take_damage(bite)
+		attack_cd = 0.9
+		G.play("chitter", global_position, 3.0, 0.7)
+
+
+func _find_loot():
+	var best = null
+	var bd := LOOT_RANGE
+	for b in get_tree().get_nodes_in_group("bullet_pickup"):
+		if b.coming or b.has_meta("stash") or b.linear_velocity.length() > 1.0:
+			continue
+		var taken := false
+		for e in G.main.enemies:
+			if e != self and e.kind == Kind.RACCOON and e.loot == b:
+				taken = true
+		if taken:
+			continue
+		var d := global_position.distance_to(b.global_position)
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+
+## Is any of it on your screen, with nothing in the way?
+func _watched(p) -> bool:
+	var cam: Camera3D = p.cam
+	for at in [global_position + Vector3(0, 1.1, 0), global_position + Vector3(0, 1.8, 0) + global_basis * Vector3(0, 0, -0.8)]:
+		if cam.is_position_in_frustum(at):
+			var q := PhysicsRayQueryParameters3D.create(cam.global_position, at, 1)
+			if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				return true
+	return false
+
+
+## Grazing until it sees you. Then: while it's on your screen it doesn't move at all, just stares.
+## Look away and it comes, faster than you can walk, with a twig snapping now and then.
+## When it reaches you it rams you and bounds off, then starts again.
+func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3) -> void:
+	if not active:
+		head.rotation.x = lerp_angle(head.rotation.x, -0.9 + sin(t * 0.8) * 0.15, minf(1.0, dt * 3.0))   # head down, grazing
+		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		move_and_slide()
+		return
+	head.rotation.x = lerp_angle(head.rotation.x, 0.0, minf(1.0, dt * 8.0))
+	if deer_back > 0.0:
+		deer_back -= dt
+		var away := -flat.normalized()
+		velocity = Vector3(away.x * speed * 0.8 * ts, velocity.y - 20.0 * delta, away.z * speed * 0.8 * ts)
+		move_and_slide()
+		_face(away)
+		_trot(dt, 12.0)
+		return
+	if _watched(p):
+		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		move_and_slide()
+		return   # not even turning its head
+	_walk(p.global_position, speed, delta, dt, ts)
+	_trot(dt, 14.0)
+	step_t -= dt
+	if step_t <= 0.0:
+		step_t = randf_range(0.7, 1.4)
+		G.play("twig", global_position, -1.0, randf_range(0.8, 1.2))
+	if dist < 1.7 and absf(flat.length()) < 1.7:
+		p.take_damage(bite)
+		G.play("thunk", global_position, 4.0, 0.6)
+		G.main.shake(0.6)
+		deer_back = 1.1
+
+
+func _trot(dt: float, rate: float) -> void:
+	for k in legs.size():
+		legs[k].rotation.x = sin(t * rate + k * PI * 0.5) * 0.5
+
+
+## Sits on its branch and turns its head, a long look one way then the other. If you're in its
+## eyes for a moment it shrieks, and everything nearby wakes and comes for you.
+func _ai_owl(dt: float, p) -> void:
+	shriek_cd -= dt
+	turn_wait -= dt
+	var eye_at := head.global_position
+	var to: Vector3 = p.global_position + Vector3(0, 1.5, 0) - eye_at
+	var look := head.global_basis * Vector3(0, 0, -1)
+	var sees: bool = not G.main.peace and to.length() < OWL_RANGE and look.normalized().dot(to.normalized()) > OWL_FOV
+	if sees:
+		var q := PhysicsRayQueryParameters3D.create(eye_at, eye_at + to, 1)
+		sees = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	if sees:
+		notice = minf(notice + dt, OWL_NOTICE * 2.0)
+		active = true
+		# locks on and follows you
+		var local := global_basis.inverse() * to
+		head_turn = atan2(-local.x, -local.z)
+		head.rotation.x = lerp_angle(head.rotation.x, atan2(to.y, Vector2(to.x, to.z).length()), minf(1.0, dt * 6.0))
+	else:
+		notice = maxf(0.0, notice - dt * 0.4)
+		head.rotation.x = lerp_angle(head.rotation.x, -0.25, minf(1.0, dt * 2.0))
+		if turn_wait <= 0.0:
+			turn_wait = randf_range(1.6, 3.6)
+			head_turn = randf_range(-2.3, 2.3)
+	var turn := wrapf(head_turn - head.rotation.y, -PI, PI)   # the short way round
+	head.rotation.y = wrapf(head.rotation.y + clampf(turn, -dt * (5.0 if sees else 2.4), dt * (5.0 if sees else 2.4)), -PI, PI)
+	owl_eye.emission_energy_multiplier = 0.5 + notice * 10.0
+	gaze.light_energy = 6.0 * clampf(G.fumes + G.trip, 0.0, 1.0) + notice * 4.0
+	gaze.light_color = Color(1.0, 0.75, 0.25).lerp(Color(1.0, 0.1, 0.05), clampf(notice / OWL_NOTICE, 0.0, 1.0))
+	if notice >= OWL_NOTICE and shriek_cd <= 0.0:
+		shriek_cd = 6.0
+		_shriek()
+
+
+func _shriek() -> void:
+	G.play("screech", global_position, 4.0, 1.7)
+	G.main.shake(0.25)
+	var woke := 0
+	for e in G.main.enemies.duplicate():
+		if e == self or not is_instance_valid(e) or e.active or e.global_position.distance_to(global_position) > 26.0:
+			continue
+		woke += 1
+		if e.kind in [Kind.RAT, Kind.MOTH]:
+			e._wake()
+		else:
+			e.active = true
+	if G.main.testing:
+		print("[Info] owl shrieks, wakes %d" % woke)
+
+
 func _moth_to(s: String) -> void:
 	moth_state = s
 	moth_t = 0.0
@@ -567,7 +933,7 @@ func take_damage(d: float, dir: Vector3) -> void:
 	active = true
 	var k := Vector3(dir.x, 0, dir.z)
 	if k.length() > 0.01:
-		knock = k.normalized() * (7.0 if kind == Kind.RAT else 3.0)
+		knock = k.normalized() * (7.0 if kind == Kind.RAT else 0.0 if kind in [Kind.OWL, Kind.DEER] else 3.0)
 	G.play("hit", global_position, 0.0, randf_range(0.9, 1.2))
 	G.main.spawn_burst(global_position + Vector3(0, 0.6, 0), _fx_col(), 6, 4.0)
 	if hp <= 0.0:
@@ -583,6 +949,8 @@ func die() -> void:
 	G.main.spawn_burst(center, _fx_col(), 26, 7.0)
 	if kind == Kind.SHROOM:
 		puff()   # so drop it from a distance
+	for k in carried:
+		G.main.spawn_bullet_pickup(global_position + Vector3(0, 0.4, 0), Vector3(randf_range(-2, 2), 2.0, randf_range(-2, 2)))
 	var floor_pos := Vector3(global_position.x, 0.0, global_position.z)
 	var r := randf()
 	if kind == Kind.ROACH:
