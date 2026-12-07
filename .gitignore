@@ -5,3 +5,8 @@
 # big binaries that don't belong in git
 Godot_v*_win64.exe
 *.zip
+
+# rendered music previews
+tools/music/out/
+tools/music/an/
+tools/music/__pycache__/
