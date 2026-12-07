@@ -25,6 +25,7 @@ var fight_t := 0.0
 var last_beat := -1
 var force := ""       # test runs: "title", "calm", "explore", "fight", "high", "dead"
 var log_t := -1.0
+var muted := false    # M. the track keeps running underneath, so unmuting picks up in time
 
 
 func _ready() -> void:
@@ -69,6 +70,11 @@ func _load(path: String) -> AudioStreamOggVorbis:
 func start() -> void:
 	if ok and not player.playing:
 		player.play()
+
+
+func toggle_mute() -> void:
+	muted = not muted
+	player.volume_db = -80.0 if muted else -3.0
 
 
 ## 0..1 through the current beat, for things that move to the music (the rat nods)

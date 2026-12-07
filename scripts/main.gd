@@ -274,6 +274,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_fullscreen()
 			get_viewport().set_input_as_handled()
 			return
+		if event.physical_keycode == KEY_M:
+			mus.toggle_mute()
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("pause"):
 		if G.state == "play":
 			_pause(true)

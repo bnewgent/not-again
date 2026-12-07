@@ -179,7 +179,7 @@ func _draw_controls(y: float) -> void:
 		"RMB / Q  huff paint  (heals. gets you high: slow-mo, harder hits, ricochets)",
 		"F / MMB  swing nail bat  (bat spores back at them)",
 		"R  swing the cylinder open / shut.  LMB while open loads one round",
-		"E go deeper   ESC pause   F11 fullscreen",
+		"E go deeper   ESC pause   F11 fullscreen   M mute music",
 	]
 	for i in lines.size():
 		_ctext(lines[i], y + i * 24.0, 16, Color(0.85, 0.85, 0.95, 0.85))
