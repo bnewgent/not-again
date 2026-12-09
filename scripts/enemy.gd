@@ -1,9 +1,9 @@
 extends CharacterBody3D
 class_name Enemy
 ## Glitch rats, spore shrooms, dust moths, the small roaches the boss sheds, and out in the woods
-## raccoons that steal your bullets, deer that only move when you're not looking, and owls that tell.
+## raccoons that steal your bullets, and deer that only move when you're not looking.
 
-enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER, OWL }
+enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const CLOUD := preload("res://scripts/spore_cloud.gd")
@@ -62,22 +62,14 @@ var wander_t := 0.0
 static var told_t := 0       # ms, so a raid doesn't fill the screen with messages
 
 # deer: still as a photo while you look at it. look away and it comes
-var deer_back := 0.0         # after a hit, it bounds off for a bit
+var deer_back := 0.0         # after a ram, it wheels off for a moment
+var lunge := 0.0             # committed to a charge: it doesn't stop for being looked at until it lands
+const DEER_LUNGE := 5.0      # this close and unwatched, it drops its head and goes
+const DEER_LUNGE_SPEED := 11.0
 var step_t := 0.0
 var legs: Array = []
 
-# owl: sits up a tree turning its head. if it sees you, everything near hears about it
-const OWL_FOV := 0.72        # cos of the half-angle it sees in
-const OWL_RANGE := 24.0
-const OWL_NOTICE := 0.6      # seconds in its eyes before it shrieks
 var head: Node3D
-var head_turn := 0.0
-var turn_wait := 0.0
-var notice := 0.0
-var shriek_cd := 0.0
-var gaze: SpotLight3D
-var owl_eye := G.emat(Color(1.0, 0.75, 0.2), 0.5)
-
 
 func _ready() -> void:
 	seed_v = randf() * 100.0
@@ -119,13 +111,8 @@ func _ready() -> void:
 		Kind.DEER:
 			_build_deer()
 			hp = 150.0 * mult   # two rounds sober, one if you're high
-			speed = 7.0         # faster than you. only while you're not looking at it
-			bite = 25.0
-		Kind.OWL:
-			_build_owl()
-			hp = 30.0
-			collision_mask = 0  # perched, never moves
-			head_turn = randf_range(-2.0, 2.0)
+			speed = 7.5         # faster than you. only while you're not looking at it
+			bite = 30.0
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -378,49 +365,6 @@ func _build_deer() -> void:
 	_shape(sh2, Vector3(0, 1.75, -0.8))
 
 
-## A great horned owl. Ear tufts, a pale face, eyes that catch the light. High, you can see where
-## it's looking: its gaze lights the ground.
-func _build_owl() -> void:
-	col = Color(1.0, 0.8, 0.2)
-	var feather := _glitch_mat(Color(1.0, 0.6, 0.1), 1.2, Color(0.33, 0.25, 0.17))
-	var face := _glitch_mat(Color(1.0, 0.9, 0.3), 1.8, Color(0.58, 0.5, 0.38))
-	_part(_sph(0.24, 0.6), feather, Vector3(0, 0.3, 0)).scale = Vector3(1.0, 1.0, 0.9)
-	_part(_sph(0.16, 0.2), face, Vector3(0, 0.22, -0.1)).scale = Vector3(1.0, 1.4, 0.6)   # pale chest
-	for sx in [-1.0, 1.0]:
-		var w := _part(_sph(0.12, 0.5), feather, Vector3(sx * 0.2, 0.3, 0.03))
-		w.scale = Vector3(0.6, 1.0, 1.0)
-		_part(_box(Vector3(0.04, 0.08, 0.04)), _black(), Vector3(sx * 0.07, 0.02, -0.05))
-	head = Node3D.new()
-	head.position = Vector3(0, 0.66, 0)
-	model.add_child(head)
-	var parts := [[_sph(0.2, 0.36), feather, Vector3.ZERO, Vector3(1.0, 1.0, 0.95)], [_sph(0.17, 0.34), face, Vector3(0, -0.01, -0.12), Vector3(1.0, 0.95, 0.4)],
-		[_box(Vector3(0.04, 0.08, 0.05)), _black(), Vector3(0, -0.06, -0.21), Vector3.ONE]]
-	for q in parts:
-		var mi := _part(q[0], q[1], Vector3.ZERO)
-		mi.reparent(head, false)
-		mi.position = q[2]
-		mi.scale = q[3]
-	for sx in [-1.0, 1.0]:
-		var e := _part(_sph(0.045, 0.09), owl_eye, Vector3.ZERO, Vector3.ZERO, false)
-		e.reparent(head, false)
-		e.position = Vector3(sx * 0.075, 0.03, -0.18)
-		var tuft := _part(_box(Vector3(0.05, 0.14, 0.04)), feather, Vector3.ZERO)
-		tuft.reparent(head, false)
-		tuft.position = Vector3(sx * 0.12, 0.2, -0.02)
-		tuft.rotation.z = -sx * 0.3
-	gaze = SpotLight3D.new()
-	gaze.light_color = Color(1.0, 0.75, 0.25)
-	gaze.light_energy = 0.0
-	gaze.spot_range = OWL_RANGE
-	gaze.spot_angle = rad_to_deg(acos(OWL_FOV))
-	gaze.position = Vector3(0, 0, -0.2)
-	gaze.rotation.x = -0.35
-	head.add_child(gaze)
-	var sh := SphereShape3D.new()
-	sh.radius = 0.36
-	_shape(sh, Vector3(0, 0.4, 0))
-
-
 func _black() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0, 0, 0)
@@ -449,7 +393,7 @@ func _physics_process(delta: float) -> void:
 	var to_p: Vector3 = p.global_position - global_position
 	var flat := Vector3(to_p.x, 0, to_p.z)
 	var dist := flat.length()
-	if not active and not G.main.peace and kind != Kind.OWL:
+	if not active and not G.main.peace:
 		if dist < (14.0 if kind == Kind.MOTH else 22.0) and _los(p):   # it has to actually see you. no hearing through walls
 			_wake()
 	match kind:
@@ -463,8 +407,6 @@ func _physics_process(delta: float) -> void:
 			_ai_raccoon(delta, dt, ts, p, dist)
 		Kind.DEER:
 			_ai_deer(delta, dt, ts, p, dist, flat)
-		Kind.OWL:
-			_ai_owl(dt, p)
 	if global_position.y < -30.0:
 		G.main.enemies.erase(self)
 		queue_free()
@@ -746,14 +688,16 @@ func _watched(p) -> bool:
 
 ## Grazing until it sees you. Then: while it's on your screen it doesn't move at all, just stares.
 ## Look away and it comes, faster than you can walk, with a twig snapping now and then.
-## When it reaches you it rams you and bounds off, then starts again.
+## Inside a few metres it lowers its antlers and lunges, and once it's lunging, looking at it
+## won't stop it. The ram throws you; it wheels off for half a second and comes again.
 func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3) -> void:
 	if not active:
 		head.rotation.x = lerp_angle(head.rotation.x, -0.9 + sin(t * 0.8) * 0.15, minf(1.0, dt * 3.0))   # head down, grazing
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		return
-	head.rotation.x = lerp_angle(head.rotation.x, 0.0, minf(1.0, dt * 8.0))
+	# antlers down while it lunges
+	head.rotation.x = lerp_angle(head.rotation.x, -0.55 if lunge > 0.0 else 0.0, minf(1.0, dt * 10.0))
 	if deer_back > 0.0:
 		deer_back -= dt
 		var away := -flat.normalized()
@@ -762,77 +706,35 @@ func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3)
 		_face(away)
 		_trot(dt, 12.0)
 		return
-	if _watched(p):
+	if lunge > 0.0:
+		lunge -= dt
+	elif _watched(p):
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		return   # not even turning its head
-	_walk(p.global_position, speed, delta, dt, ts)
-	_trot(dt, 14.0)
+	elif dist < DEER_LUNGE:
+		lunge = 0.9
+		G.play("stomp", global_position, 3.0, 1.3)
+	_walk(p.global_position, DEER_LUNGE_SPEED if lunge > 0.0 else speed, delta, dt, ts)
+	_trot(dt, 20.0 if lunge > 0.0 else 14.0)
 	step_t -= dt
 	if step_t <= 0.0:
-		step_t = randf_range(0.7, 1.4)
+		step_t = randf_range(0.25, 0.4) if lunge > 0.0 else randf_range(0.7, 1.4)
 		G.play("twig", global_position, -1.0, randf_range(0.8, 1.2))
-	if dist < 1.7 and absf(flat.length()) < 1.7:
+	if dist < 1.8:
 		p.take_damage(bite)
-		G.play("thunk", global_position, 4.0, 0.6)
-		G.main.shake(0.6)
-		deer_back = 1.1
+		# thrown back and off your feet
+		var shove := flat.normalized() * 10.0
+		p.velocity = Vector3(shove.x, 4.5, shove.z)
+		G.play("thunk", global_position, 6.0, 0.5)
+		G.main.shake(0.9)
+		lunge = 0.0
+		deer_back = 0.5
 
 
 func _trot(dt: float, rate: float) -> void:
 	for k in legs.size():
 		legs[k].rotation.x = sin(t * rate + k * PI * 0.5) * 0.5
-
-
-## Sits on its branch and turns its head, a long look one way then the other. If you're in its
-## eyes for a moment it shrieks, and everything nearby wakes and comes for you.
-func _ai_owl(dt: float, p) -> void:
-	shriek_cd -= dt
-	turn_wait -= dt
-	var eye_at := head.global_position
-	var to: Vector3 = p.global_position + Vector3(0, 1.5, 0) - eye_at
-	var look := head.global_basis * Vector3(0, 0, -1)
-	var sees: bool = not G.main.peace and to.length() < OWL_RANGE and look.normalized().dot(to.normalized()) > OWL_FOV
-	if sees:
-		var q := PhysicsRayQueryParameters3D.create(eye_at, eye_at + to, 1)
-		sees = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
-	if sees:
-		notice = minf(notice + dt, OWL_NOTICE * 2.0)
-		active = true
-		# locks on and follows you
-		var local := global_basis.inverse() * to
-		head_turn = atan2(-local.x, -local.z)
-		head.rotation.x = lerp_angle(head.rotation.x, atan2(to.y, Vector2(to.x, to.z).length()), minf(1.0, dt * 6.0))
-	else:
-		notice = maxf(0.0, notice - dt * 0.4)
-		head.rotation.x = lerp_angle(head.rotation.x, -0.25, minf(1.0, dt * 2.0))
-		if turn_wait <= 0.0:
-			turn_wait = randf_range(1.6, 3.6)
-			head_turn = randf_range(-2.3, 2.3)
-	var turn := wrapf(head_turn - head.rotation.y, -PI, PI)   # the short way round
-	head.rotation.y = wrapf(head.rotation.y + clampf(turn, -dt * (5.0 if sees else 2.4), dt * (5.0 if sees else 2.4)), -PI, PI)
-	owl_eye.emission_energy_multiplier = 0.5 + notice * 10.0
-	gaze.light_energy = 6.0 * clampf(G.fumes + G.trip, 0.0, 1.0) + notice * 4.0
-	gaze.light_color = Color(1.0, 0.75, 0.25).lerp(Color(1.0, 0.1, 0.05), clampf(notice / OWL_NOTICE, 0.0, 1.0))
-	if notice >= OWL_NOTICE and shriek_cd <= 0.0:
-		shriek_cd = 6.0
-		_shriek()
-
-
-func _shriek() -> void:
-	G.play("screech", global_position, 4.0, 1.7)
-	G.main.shake(0.25)
-	var woke := 0
-	for e in G.main.enemies.duplicate():
-		if e == self or not is_instance_valid(e) or e.active or e.global_position.distance_to(global_position) > 26.0:
-			continue
-		woke += 1
-		if e.kind in [Kind.RAT, Kind.MOTH]:
-			e._wake()
-		else:
-			e.active = true
-	if G.main.testing:
-		print("[Info] owl shrieks, wakes %d" % woke)
 
 
 func _moth_to(s: String) -> void:
@@ -933,7 +835,7 @@ func take_damage(d: float, dir: Vector3) -> void:
 	active = true
 	var k := Vector3(dir.x, 0, dir.z)
 	if k.length() > 0.01:
-		knock = k.normalized() * (7.0 if kind == Kind.RAT else 0.0 if kind in [Kind.OWL, Kind.DEER] else 3.0)
+		knock = k.normalized() * (7.0 if kind == Kind.RAT else 0.0 if kind == Kind.DEER else 3.0)
 	G.play("hit", global_position, 0.0, randf_range(0.9, 1.2))
 	G.main.spawn_burst(global_position + Vector3(0, 0.6, 0), _fx_col(), 6, 4.0)
 	if hp <= 0.0:

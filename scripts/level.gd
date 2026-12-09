@@ -1875,8 +1875,8 @@ func _fern_mesh() -> ArrayMesh:
 
 func _moon() -> void:
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.55, 0.66, 0.95)
-	moon.light_energy = 1.1
+	moon.light_color = Color(0.62, 0.72, 0.95)
+	moon.light_energy = 2.2
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 40.0
 	moon.rotation = Vector3(deg_to_rad(-68.0), deg_to_rad(rng.randf_range(0.0, 360.0)), 0)
@@ -2142,6 +2142,7 @@ func _spawn_contents() -> void:
 			_hall_enemies(i)
 			continue
 		_room_enemies(i)
+		_pockets(i)
 		_bear_traps(i)
 		for k in maxi(1, roundi(_size_k(i))):
 			var kinds := {"paint": 0.4, "shroom": 0.4, "ammo": 0.015}   # ammo basically never: go get your bullets back
@@ -2150,6 +2151,19 @@ func _spawn_contents() -> void:
 					var ps = _spot(i, 0.4, true)
 					if ps != null:
 						G.main.spawn_pickup(q, ps)
+
+
+## A side room is worth the look: something to pick up in every one, and often something
+## sat with it.
+func _pockets(i: int) -> void:
+	for r in plan.areas[i]["pockets"]:
+		var ps = _spot(i, 0.4, true, r)
+		if ps != null:
+			G.main.spawn_pickup("paint" if rng.randf() < 0.55 else "shroom", ps)
+		if rng.randf() < 0.4:
+			var ep = _spot(i, 0.45, true, r)
+			if ep != null:
+				G.main.spawn_enemy(Enemy.Kind.RAT, ep)
 
 
 ## Now and then a bear trap, open on the floor. Not in the first room, and more the deeper you go.
@@ -2239,7 +2253,7 @@ func _room_enemies(i: int) -> void:
 					break
 
 
-## Out in the woods: a raccoon's den, a deer at the far edge, an owl up a tree. Returns how many.
+## Out in the woods: a raccoon's den, a deer at the far edge. Returns how many.
 func _woods_animals(i: int, door: Vector3) -> int:
 	if theme != "woods":
 		return 0
@@ -2260,36 +2274,7 @@ func _woods_animals(i: int, door: Vector3) -> int:
 		if best != null:
 			G.main.spawn_enemy(Enemy.Kind.DEER, best)
 			n += 1
-	if rng.randf() < 0.4 and _owl_perch(i):
-		n += 1
 	return n
-
-
-## On a branch off one of the room's trees, or on top of a dead snag if there isn't one.
-func _owl_perch(i: int) -> bool:
-	var mid := area_center(i)
-	var trunks: Array = plan.islands.filter(func(q): return q["area"] == i and q["kind"] == "trunk")
-	var at: Vector3
-	var face: Vector3
-	if not trunks.is_empty():
-		var r: Rect2i = trunks[rng.randi() % trunks.size()]["rect"]
-		var c := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
-		var out := (mid - c).normalized() if c.distance_to(mid) > 0.5 else Vector3(1, 0, 0)
-		at = c + out * (r.size.x * 0.4 + 0.75) + Vector3(0, 3.3, 0)
-		var br := _cyl(0.06, 0.1, r.size.x * 0.4 + 1.0, c + out * (r.size.x * 0.2 + 0.5) + Vector3(0, 3.22, 0), m["log"])
-		br.basis = Basis(Vector3.UP, out, Vector3.UP.cross(out))   # lying along `out`
-		face = out
-	else:
-		var sp = _spot(i, 0.5)
-		if sp == null:
-			return false
-		_solid(sp, Vector2(0.4, 0.4))
-		_cyl(0.18, 0.3, 3.3, sp + Vector3(0, 1.65, 0), m["log"], true, null, 8)
-		at = sp + Vector3(0, 3.3, 0)
-		face = (mid - sp).normalized()
-	G.main.spawn_enemy(Enemy.Kind.OWL, at - Vector3(0, 0.1, 0))
-	G.main.enemies[-1].rotation.y = atan2(-face.x, -face.z)
-	return true
 
 
 ## A spot you can't see from `eye`: beside the doorway, behind a wall, past the corner.

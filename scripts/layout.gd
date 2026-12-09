@@ -87,7 +87,7 @@ func generate(p_rng: RandomNumberGenerator, p_theme: String, p_floor: int) -> bo
 
 
 func _area(type: String, h: float) -> Dictionary:
-	return {"id": areas.size(), "type": type, "rects": [], "alcoves": [], "h": h, "main": Rect2i(), "in": Vector2i.ZERO, "out": Vector2i.ZERO, "in_l": 0, "last_rect": 0}
+	return {"id": areas.size(), "type": type, "rects": [], "alcoves": [], "pockets": [], "h": h, "main": Rect2i(), "in": Vector2i.ZERO, "out": Vector2i.ZERO, "in_l": 0, "last_rect": 0}
 
 
 func is_link(i: int) -> bool:
@@ -279,22 +279,31 @@ func _room(type: String) -> bool:
 ## Shallow niches off the halls. Something might be standing in one.
 func _niches(a: Dictionary) -> void:
 	for r in a["rects"]:
-		if rng.randf() < 0.4:
+		if rng.randf() < (0.2 if theme == "woods" else 0.4):
 			var b := _bump(r, 2, 3, 2, 3)
 			if _free(b, rect_id[r.position]):
 				_put(a, b, true)
 
 
-## Recesses that break up a room's outline, and little side rooms with a narrow mouth.
+## Recesses that break up a room's outline, and now and then a little side room with a narrow
+## mouth. Every side room gets something in it (see level.gd _pockets), so none is a dead end
+## for nothing. The woods get no side rooms at all, just a ragged edge.
 func _side_rooms(a: Dictionary) -> void:
 	var r: Rect2i = a["main"]
 	var id: int = rect_id[r.position]
-	var want := clampi(roundi(r.get_area() / (120.0 if theme == "theater" else 75.0)), 1, 5)
+	if theme == "woods":
+		for k in 10:
+			var b := _bump(r, 5, 9, 1, 2)   # wide and shallow: the treeline wobbles, it doesn't open up
+			if _free(b, id):
+				_put(a, b, true)
+		return
+	var want := clampi(roundi(r.get_area() / (120.0 if theme == "theater" else 90.0)), 1, 4)
+	var rooms := 0
 	for k in 18:
 		if want <= 0:
 			return
-		if theme == "theater" or rng.randf() < 0.5:   # in the cinema, anything door shaped is the way on
-			var b := _bump(r, 5, 8, 3, 5)
+		if theme == "theater" or rooms >= 1 or rng.randf() < 0.65:   # in the cinema, anything door shaped is the way on
+			var b := _bump(r, 5, 8, 2, 3)
 			if _free(b, id):
 				_put(a, b, true)
 				want -= 1
@@ -313,6 +322,8 @@ func _side_rooms(a: Dictionary) -> void:
 		_put(a, neck, true)
 		if _free(room, rects - 1):
 			_put(a, room, true)
+			a["pockets"].append(room)
+			rooms += 1
 			want -= 1
 		else:
 			a["alcoves"].pop_back()

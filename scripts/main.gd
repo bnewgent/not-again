@@ -164,13 +164,13 @@ func _setup_canvas() -> void:
 
 
 func _apply_theme(theme: String) -> void:
-	env.background_color = Color(0.02, 0.03, 0.05) if theme == "woods" else Color.BLACK   # night sky
+	env.background_color = Color(0.07, 0.09, 0.14) if theme == "woods" else Color.BLACK   # night sky
 	match theme:
 		"woods":
-			env.ambient_light_color = Color(0.32, 0.4, 0.52)
-			env.ambient_light_energy = 0.6
-			base_fog = Color(0.03, 0.045, 0.065)
-			env.fog_density = 0.045
+			env.ambient_light_color = Color(0.4, 0.47, 0.6)
+			env.ambient_light_energy = 2.1
+			base_fog = Color(0.13, 0.16, 0.22)   # moonlit mist: far trees go grey-blue, not black
+			env.fog_density = 0.028
 		"basement":
 			env.ambient_light_color = Color(0.45, 0.35, 0.28)
 			env.ambient_light_energy = 0.35
@@ -559,9 +559,9 @@ func _start_shot() -> void:
 			for e in enemies.duplicate():
 				e.queue_free()
 			enemies.clear()
-			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "owl": Enemy.Kind.OWL}[a.substr(10)]
+			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER}[a.substr(10)]
 			var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.2 if kk != Enemy.Kind.DEER else -4.5)
-			spawn_enemy(kk, at + Vector3(0, 1.6 if kk == Enemy.Kind.OWL else 0.0, 0))
+			spawn_enemy(kk, at)
 			enemies[-1].rotation.y = shot_yaw + PI * 0.75
 			var l := OmniLight3D.new()
 			l.light_energy = 2.5
@@ -583,26 +583,6 @@ func _start_shot() -> void:
 		enemies.clear()
 		spawn_enemy(Enemy.Kind.DEER, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -9.0))
 		enemies[-1].active = true
-	if "--owl" in args:   # an owl looking away on a post 7 m ahead, two sleeping rats behind it
-		peace = false
-		for e in enemies.duplicate():
-			e.queue_free()
-		enemies.clear()
-		var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -7.0)
-		spawn_enemy(Enemy.Kind.OWL, at + Vector3(0, 3.2, 0))
-		enemies[-1].rotation.y = shot_yaw   # facing the way you do: away from you
-		enemies[-1].head_turn = 0.0
-		for k in 2:   # behind a crate so they can't see you themselves
-			spawn_enemy(Enemy.Kind.RAT, at + fwd * Vector3(k * 1.0 - 0.5, 0, -3.0))
-		var crate := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(4.0, 2.5, 0.4)
-		cs.shape = bs
-		crate.add_child(cs)
-		world.add_child(crate)
-		crate.global_position = at + fwd * Vector3(0, 1.25, -1.8)
-		crate.rotation.y = shot_yaw
 	if "--moths" in args:   # a roost of three a little way ahead of you
 		peace = false
 		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
@@ -688,21 +668,6 @@ func _shot_tick() -> void:
 			for e in enemies:
 				if e.kind == Enemy.Kind.DEER:
 					print("[Info] t=%.1fs %s: deer %.1f m away, hp %.0f" % [shot_frames / 60.0, "back turned" if turned else "looking at it", e.global_position.distance_to(player.global_position), player.hp])
-	if "--owl" in cl:
-		if shot_frames == 150:   # it turns round
-			for e in enemies:
-				if e.kind == Enemy.Kind.OWL:
-					e.head_turn = PI
-					e.turn_wait = 99.0
-		if shot_frames % 30 == 0:
-			var awake := 0
-			var notice := 0.0
-			for e in enemies:
-				if e.kind == Enemy.Kind.RAT and e.active:
-					awake += 1
-				if e.kind == Enemy.Kind.OWL:
-					notice = e.notice
-			print("[Info] t=%.1fs owl notice %.2f, rats awake %d" % [shot_frames / 60.0, notice, awake])
 	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
 		var st := []
 		for e in enemies:
