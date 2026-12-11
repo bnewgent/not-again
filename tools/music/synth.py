@@ -242,6 +242,17 @@ def pluck(midi, dur, vel=1.0):
     return y * np.exp(-t / 0.16) * np.minimum(1, t / 0.006) * vel
 
 
+def mute_pluck(midi, dur, vel=1.0):
+    """A palm-muted, dull pluck: a pulse you feel more than a tune you hear."""
+    ng = max(1, secs(dur))
+    n = ng + secs(0.15)
+    t = np.arange(n) / SR
+    f = np.full(n, float(mtof(midi)))
+    osc = saw(f) * 0.7 + 0.3 * pulse(f, 0.5)
+    y = svf(osc, 220 + 900 * np.exp(-t / 0.03), 0.2, "lp")
+    return y * np.exp(-t / 0.1) * np.minimum(1, t / 0.004) * vel
+
+
 FORMANTS = {"a": ((800, 1.0), (1150, 0.5), (2900, 0.25)),
             "o": ((450, 1.0), (800, 0.45), (2830, 0.1)),
             "e": ((400, 1.0), (1700, 0.4), (2600, 0.3)),
@@ -347,6 +358,18 @@ def wave_lead(midi, dur, vel=1.0, prev_midi=None, glide=0.06, cutoff=2400.0):
     osc = saw(f) + saw(f * 1.007) + 0.4 * saw(f * 0.5)
     y = svf(osc, cutoff * (0.7 + 0.3 * np.exp(-t / 0.4)), 0.2, "lp")
     return softclip(y * 0.6, 1.4) * adsr(ng, 0.03, 0.6, 0.8, 0.35)[:n] * vel
+
+
+def shadow_lead(midi, dur, vel=1.0, cutoff=1100.0):
+    """Restrained lead: a dark filtered sine with a little saw under it, slow swell, long tail.
+    No vibrato, no glide: it sits behind the track instead of singing over it."""
+    ng = max(1, secs(dur))
+    n = ng + secs(0.7)
+    t = np.arange(n) / SR
+    f = np.full(n, float(mtof(midi)))
+    osc = sine(f) * 0.7 + saw(f * 1.003) * 0.25 + sine(f * 2.0) * 0.12
+    y = svf(osc, cutoff * (0.75 + 0.25 * np.exp(-t / 0.8)), 0.05, "lp")
+    return softclip(y * 0.7, 1.1) * adsr(ng, 0.25, 0.8, 0.8, 0.7)[:n] * vel
 
 
 def dark_pluck(midi, dur, vel=1.0):

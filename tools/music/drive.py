@@ -11,6 +11,7 @@ Usage:
   tonic_midi = bass root, e.g. 40 = E2
 """
 import itertools
+import os
 import json
 import subprocess
 import sys
@@ -308,35 +309,31 @@ def compose(plan, bpm, hook):
                 for b in range(4):
                     m = TONIC - 12 + broot_of(cs[i * 16 + b * 4])
                     B["sub"].add(S.sub_note(m + 12 * (m < 33), beat * 0.95, 0.9), t_of(bar, b * 4))
-            # ---------------- 16th arp, up-down through two octaves, following the (pushed) chords
+            # ---------------- a low muted 8th pulse on the chord root, with gaps: felt more than heard.
+            # (it was a bright 16th arp up and down two octaves, ping-ponged: the busy, cheesy part)
             if "arp" in L:
-                for st in range(16):
-                    if "roll" in L and last_bar and st >= 12:
-                        break
+                gaps = ((1, 0, 1, 1, 0, 1, 0, 1), (1, 0, 0, 1, 0, 1, 1, 0))[(i // 2) % 2]
+                for e in range(8):
+                    st = e * 2
+                    if not gaps[e] or ("roll" in L and last_bar and st >= 12):
+                        continue
                     root, tones = tones_of(cs[i * 16 + st])
-                    ladder = [0, tones[1], 7, 12, 12 + tones[1], 19, 12 + tones[1], 12, 7, tones[1]]
-                    m = TONIC + 24 + root + ladder[(st + i * 16) % len(ladder)]
-                    m = m - 12 if m > TONIC + 48 else m
-                    B["arp"].add(S.pluck(m, step * 0.9, 0.75 if st % 4 else 1.0), t_of(bar, st),
-                                 pan=(-0.75, 0.75)[st % 2])
-            # ---------------- lead: the hook at the top of each 8 bars, an answer 4 bars later
-            if "lead" in L and i % 4 == 0:
-                answer = i % 8 == 4
-                prev = None
-                for k, (st, ln, semis) in enumerate(hook):
-                    b2, s2 = divmod(st, 16)
+                    m = TONIC + 12 + root + (7 if e == 6 and i % 4 == 3 else 0)
+                    B["arp"].add(S.mute_pluck(m, step * 1.5, 1.0 if e == 0 else 0.7), t_of(bar, st),
+                                 pan=(-0.15, 0.15)[e % 2])
+            # ---------------- lead: three long low notes in the back half of every 16 bars, then nothing.
+            # (it used to play the hook every 4 bars on a bright gliding saw: too busy, too cheesy)
+            if "lead" in L and i % 16 == 8:
+                for k, (st, ln, semis) in enumerate(hook[:3]):
+                    b2 = k * 2
                     if i + b2 >= nb:
                         break
-                    if answer and k == len(hook) - 1:
-                        semis += 2 if semis % 12 in (0, 5) else -2
-                    semis = fit_to_chord(semis, cs[(i + b2) * 16 + s2], s2 % 4 == 0)
-                    m = TONIC + 24 + semis
-                    dur = ln * step * 0.95
-                    B["lead"].add(S.wave_lead(m, dur, 0.85, prev, cutoff=1900), t_of(bar + b2, s2))
-                    if "lead_big" in L:  # weight underneath, not cheese on top
-                        B["lead"].add(S.supersaw(m - 12, dur, 5, 10.0, 1600, 0.05, 0.4), t_of(bar + b2, s2),
-                                      gain=0.3)
-                    prev = m
+                    semis = fit_to_chord(semis, cs[(i + b2) * 16], True)
+                    m = TONIC + 12 + semis
+                    dur = 2 * 16 * step * (0.9 if k < 2 else 1.4)
+                    B["lead"].add(S.shadow_lead(m, dur, 0.8), t_of(bar + b2, 0))
+                    if "lead_big" in L:
+                        B["lead"].add(S.supersaw(m - 12, dur, 5, 10.0, 900, 0.05, 0.4), t_of(bar + b2, 0), gain=0.2)
         if "riser" in L:
             d = 4 * 4 * beat
             B["fx"].add(S.riser(d), S.secs((bar0 + nb - 1) * 4 * beat + 3 * beat) - S.secs(d), gain=0.45)
@@ -373,10 +370,9 @@ def mix_stems(B, N, filt, beat, kick_hits, snare_hits):
 
     pad = fx(B["pad"].x, Pedalboard([Chorus(0.6, 0.6, 9.0, 0.0, 0.8), HighpassFilter(220)]))
     pad = S.svf_stereo(pad, 900 + 2600 * filt, 0.15, "lp")
-    arp = fx(B["arp"].x, Pedalboard([HighpassFilter(350), Delay(beat * 0.75, 0.35, 0.3)]))
-    arp = S.svf_stereo(arp, 1200 + 6000 * filt ** 2, 0.25, "lp")
-    lead = fx(B["lead"].x, Pedalboard([Chorus(0.3, 0.25, 6.0, 0.0, 0.35), HighpassFilter(250),
-                                       Delay(beat * 0.75, 0.3, 0.25)]))
+    arp = fx(B["arp"].x, Pedalboard([HighpassFilter(120), Delay(beat * 0.75, 0.2, 0.15)]))
+    arp = S.svf_stereo(arp, 700 + 1800 * filt ** 2, 0.15, "lp")
+    lead = fx(B["lead"].x, Pedalboard([HighpassFilter(180), LowpassFilter(3500)]))
     fxb = B["fx"].x
     return {
         "drums": drums,
@@ -477,6 +473,17 @@ def render_loop(seed=1, bpm=122.0, out=None, style=None, lufs=-11.0):
           f"all-in, peak {20 * np.log10(np.abs(full).max()):.2f} dBFS -> {game}")
 
 
+def reimport():
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    exe = os.path.join(root, "Godot_v4.7.2-stable_win64.exe")
+    if not os.path.exists(exe):
+        print("[Fail] no Godot exe to re-import with: open the project in the editor once")
+        return
+    import subprocess
+    r = subprocess.run([exe, "--headless", "--path", root, "--import"], capture_output=True, text=True)
+    print("[Pass] re-imported into the game" if r.returncode == 0 else "[Fail] re-import: " + r.stderr[-400:])
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     loop = bool(args) and args[0] == "loop"
@@ -488,3 +495,6 @@ if __name__ == "__main__":
         TONIC = int(args[2])
     name = args[3] if len(args) > 3 else None
     (render_loop if loop else render)(seed, bpm, out=name)
+    # the game plays Godot's imported copies, not these files: without a re-import it keeps the old song
+    if "--no-import" not in sys.argv:
+        reimport()

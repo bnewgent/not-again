@@ -103,6 +103,7 @@ static func build_all() -> Dictionary:
 	d["stomp"] = wav(tone(0.22, 85, 38, 0, 16, 0.8))
 	d["chomp"] = wav(concat([tone(0.05, 900, 300, 2, 40, 0.5), tone(0.2, 130, 50, 1, 18, 0.6)]))
 	d["splat"] = wav(_splat())
+	d["wail"] = wav(_wail(r))
 	d["fizzle"] = wav(_fizzle())
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
 	# a stick breaking underfoot somewhere behind you
@@ -183,6 +184,25 @@ static func _squeak() -> PackedFloat32Array:
 		var t := float(i) / RATE
 		ph += (1900.0 + 450.0 * sin(t * 70.0)) / RATE
 		s[i] = sin(ph * TAU) * sin(PI * t / dur) * 0.3
+	return s
+
+
+## The marmoset rearing up: a baby's wail pitched up into a monkey's shriek, stuttering.
+static func _wail(r: RandomNumberGenerator) -> PackedFloat32Array:
+	var dur := 0.6
+	var s := buf(dur)
+	var ph := 0.0
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		var f := 900.0 + 800.0 * sin(PI * minf(1.0, k * 1.4)) + 140.0 * sin(t * TAU * 27.0)
+		ph += f / RATE
+		var saw := fmod(ph, 1.0) * 2.0 - 1.0
+		var x := sin(ph * TAU) * 0.55 + saw * 0.3 + sin(ph * TAU * 2.0) * 0.2
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.3
+		var gate := 0.55 + 0.45 * signf(sin(t * TAU * 17.0))   # the stutter
+		s[i] = (x + lp * 0.25) * gate * sin(PI * k) * 0.45
 	return s
 
 

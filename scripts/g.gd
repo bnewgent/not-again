@@ -13,7 +13,7 @@ var floor_num := 1
 var runs := 0
 var kills := 0
 var sounds := {}
-var binds := {}        # action -> {"keys": [...], "buttons": [...]}, filled by main._bind
+var binds := {}        # action -> {"keys": [...], "buttons": [...]}, see load_controls
 
 
 ## Is any key/button bound to this action physically held right now?
@@ -37,6 +37,111 @@ func held(action: String) -> bool:
 	return false
 
 
+# ---------------------------------------------------------------- controls
+
+const SETTINGS_PATH := "user://settings.cfg"
+## What you can rebind, in the order the pause screen lists them: [action, label].
+const ACTIONS := [
+	["move_forward", "MOVE FORWARD"], ["move_back", "MOVE BACK"],
+	["move_left", "STRAFE LEFT"], ["move_right", "STRAFE RIGHT"],
+	["jump", "JUMP"], ["fire", "FIRE / LOAD A ROUND"],
+	["reload", "CYLINDER OPEN / SHUT"], ["huff", "HUFF PAINT"],
+	["melee", "NAIL BAT"], ["interact", "GO DEEPER"],
+]
+## Factory bindings: action -> {"keys": [physical keycodes], "buttons": [mouse buttons]}.
+## Esc always pauses and is not rebindable.
+const DEFAULT_BINDS := {
+	"move_forward": {"keys": [KEY_W, KEY_UP], "buttons": []},
+	"move_back": {"keys": [KEY_S, KEY_DOWN], "buttons": []},
+	"move_left": {"keys": [KEY_A, KEY_LEFT], "buttons": []},
+	"move_right": {"keys": [KEY_D, KEY_RIGHT], "buttons": []},
+	"jump": {"keys": [KEY_SPACE], "buttons": []},
+	"reload": {"keys": [KEY_R], "buttons": []},
+	"interact": {"keys": [KEY_E], "buttons": []},
+	"melee": {"keys": [KEY_F, KEY_V], "buttons": [MOUSE_BUTTON_MIDDLE]},
+	"fire": {"keys": [], "buttons": [MOUSE_BUTTON_LEFT]},
+	"huff": {"keys": [KEY_Q], "buttons": [MOUSE_BUTTON_RIGHT]},
+	"pause": {"keys": [KEY_ESCAPE], "buttons": []},
+}
+var invert_y := false
+var _persist := false   # test runs never read or write settings.cfg
+
+
+## Factory bindings, then whatever settings.cfg changed. Test runs ignore the file.
+func load_controls(use_saved: bool) -> void:
+	for a in DEFAULT_BINDS:
+		binds[a] = DEFAULT_BINDS[a].duplicate(true)
+	invert_y = false
+	_persist = use_saved
+	if use_saved:
+		var cf := ConfigFile.new()
+		if cf.load(SETTINGS_PATH) == OK:
+			invert_y = cf.get_value("mouse", "invert_y", false)
+			for a in ACTIONS:
+				var v = cf.get_value("controls", a[0], null)
+				if v is Dictionary and v.has("keys") and v.has("buttons"):
+					binds[a[0]] = {"keys": Array(v["keys"]), "buttons": Array(v["buttons"])}
+	for a in binds:
+		_push_bind(a)
+
+
+func save_controls() -> void:
+	if not _persist:
+		return
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS_PATH)
+	cf.set_value("mouse", "invert_y", invert_y)
+	for a in ACTIONS:
+		cf.set_value("controls", a[0], binds[a[0]])
+	cf.save(SETTINGS_PATH)
+
+
+func reset_controls() -> void:
+	var keep := _persist
+	load_controls(false)
+	_persist = keep
+	save_controls()
+
+
+## Bind one key or mouse button to an action, replacing what it had. Whatever else
+## had that input loses it.
+func rebind(action: String, key: int, button: int) -> void:
+	for a in ACTIONS:
+		var b: Dictionary = binds[a[0]]
+		b["keys"].erase(key)
+		b["buttons"].erase(button)
+	binds[action] = {"keys": [key] if key != 0 else [], "buttons": [button] if button != 0 else []}
+	for a in ACTIONS:
+		_push_bind(a[0])
+	save_controls()
+
+
+func _push_bind(action: String) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	InputMap.action_erase_events(action)
+	for k in binds[action]["keys"]:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		InputMap.action_add_event(action, e)
+	for b in binds[action]["buttons"]:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = b
+		InputMap.action_add_event(action, mb)
+
+
+## "W / UP", "LMB", or "(unbound)".
+func bind_name(action: String) -> String:
+	var b: Dictionary = binds.get(action, {"keys": [], "buttons": []})
+	var names: Array = []
+	for k in b["keys"]:
+		names.append(OS.get_keycode_string(k).to_upper())
+	for m in b["buttons"]:
+		names.append({MOUSE_BUTTON_LEFT: "LMB", MOUSE_BUTTON_RIGHT: "RMB", MOUSE_BUTTON_MIDDLE: "MMB",
+				MOUSE_BUTTON_XBUTTON1: "MOUSE 4", MOUSE_BUTTON_XBUTTON2: "MOUSE 5"}.get(m, "MOUSE %d" % m))
+	return " / ".join(names) if not names.is_empty() else "(unbound)"
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	sounds = Sfx.build_all()
@@ -52,14 +157,19 @@ func enemy_time_scale() -> float:
 
 
 func theme_for(n: int) -> String:
-	return ["basement", "laundry", "theater", "cellar", "woods"][(n - 1) % 5]
+	return ["basement", "house", "theater", "cellar", "woods"][(n - 1) % 5]   # (the laundry, the club and the carnival are out of the rotation)
 
 
 func floor_title(n: int) -> String:
+	if main != null and main.devroom == "castle":
+		return "DEV ROOM  //  THE CASTLE"
 	var names := {
 		"basement": "THE BASEMENT",
 		"laundry": "THE LAUNDRY ROOM",
-		"theater": "THE CINEMA (WHERE THE LAUNDRY ROOM WAS)",
+		"club": "THE CLUB",
+		"carnival": "THE CARNIVAL",
+		"house": "THE OLD HOUSE",
+		"theater": "THE CINEMA (UNDER THE HOUSE)",
 		"woods": "THE WOODS (PAST THE CELLAR)",
 		"cellar": "THE ROOT CELLAR",
 	}

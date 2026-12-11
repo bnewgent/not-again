@@ -3,7 +3,7 @@ class_name Enemy
 ## Glitch rats, spore shrooms, dust moths, the small roaches the boss sheds, and out in the woods
 ## raccoons that steal your bullets, and deer that only move when you're not looking.
 
-enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER }
+enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER, MARMOSET }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const CLOUD := preload("res://scripts/spore_cloud.gd")
@@ -70,6 +70,38 @@ var step_t := 0.0
 var legs: Array = []
 
 var head: Node3D
+# raccoon, provoked: fast, erratic, worse in a tight space
+var fury := 0.0              # seconds of it left (kept up while it can see you close)
+const FURY := 6.0
+var dart_t := 0.0
+var dart := Vector3.ZERO
+var zig := 1.0
+var tight := 0.0             # 0 open floor .. 1 boxed in
+var tight_t := 0.0
+# marmoset: a stuffed one, hung on lines from the canopy and worked like a puppet
+var rig: MarmosetRig
+var hips: Node3D
+var held_rat: Node3D         # the rat in its hand while it winds up
+var mm_state := "hang"       # hang, yank, drop, windup
+var mm_t := 0.0
+var mm_twitch := 0.0
+var anchor := Vector3.ZERO   # where its lines go up to, in the canopy
+var hang := 5.5              # how far below that it dangles
+var hang_to := 5.5
+var swing := Vector3.ZERO    # its velocity on the lines
+var mm_hands: Array = []     # the joints the lines are tied to (with its head)
+var mm_neck: Node3D
+var lines: Array = []        # [MeshInstance3D, tied to, offset up top]
+var line_mat: StandardMaterial3D
+var my_rats: Array = []      # the rats it threw that are still about
+const MM_RANGE := 26.0
+const MM_THROW := 22.0       # how fast the rats come
+const MM_CANOPY := 9.5       # how high its lines go
+const MM_RATS := 4           # it won't have more than this many of its rats loose at once
+# a rat it threw: flying, then on its back for a moment
+var thrown := false
+var flipped := 0.0
+var tumble := Vector3.ZERO
 
 func _ready() -> void:
 	seed_v = randf() * 100.0
@@ -113,10 +145,20 @@ func _ready() -> void:
 			hp = 150.0 * mult   # two rounds sober, one if you're high
 			speed = 7.5         # faster than you. only while you're not looking at it
 			bite = 30.0
+		Kind.MARMOSET:
+			_build_marmoset()
+			hp = 55.0 * mult
+			collision_mask = 0   # it hangs; nothing it touches stops it
+			anchor = position + Vector3(0, MM_CANOPY, 0)
+			hang = MM_CANOPY - 5.0
+			hang_to = hang
+			position = anchor + Vector3(0, -hang, 0)
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
 	flank = [-1.0, 0.0, 1.0][randi() % 3]
+	if thrown:
+		tumble = Vector3(randf_range(12.0, 20.0), randf_range(-5.0, 5.0), randf_range(-4.0, 4.0))
 
 
 # ---------------------------------------------------------------- models
@@ -365,6 +407,139 @@ func _build_deer() -> void:
 	_shape(sh2, Vector3(0, 1.75, -0.8))
 
 
+## A stuffed marmoset, badly: matted grey fur gone bald in patches, a seam stitched up its belly,
+## its mouth sewn shut, one glass eye and one button, wire out of a wrist. Its limbs are jointed
+## nodes the rig throws around (marmoset_rig.gd). Fishing line runs from its head and hands up into
+## the canopy: you can barely see it sober; high, it burns.
+func _build_marmoset() -> void:
+	col = Color(0.75, 1.0, 0.2)
+	var fur := _glitch_mat(Color(0.75, 1.0, 0.2), 1.4, Color(0.25, 0.23, 0.2))
+	var dark := _glitch_mat(Color(0.6, 0.2, 1.0), 1.8, Color(0.07, 0.065, 0.06))
+	var tuft := _glitch_mat(Color(0.9, 0.95, 1.0), 1.0, Color(0.86, 0.85, 0.8))
+	var bald := _glitch_mat(Color(1.0, 0.35, 0.65), 1.2, Color(0.55, 0.45, 0.4))
+	var thread := StandardMaterial3D.new()
+	thread.albedo_color = Color(0.06, 0.05, 0.05)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.55, 0.3, 0.06)
+	glass.roughness = 0.05
+	glass.emission_enabled = true   # catches the light, as a glass eye does
+	glass.emission = Color(0.9, 0.55, 0.15)
+	glass.emission_energy_multiplier = 0.25
+	var wire := StandardMaterial3D.new()
+	wire.albedo_color = Color(0.45, 0.45, 0.47)
+	wire.metallic = 0.8
+	wire.roughness = 0.4
+	rig = MarmosetRig.new()
+	hips = _joint(model, "hips", Vector3(0, 0.42, 0))
+	var torso := _joint(hips, "torso", Vector3.ZERO)
+	_limb_part(torso, _sph(0.13, 0.26), fur, Vector3(0, 0.15, 0)).scale = Vector3(1.0, 1.25, 0.9)
+	_limb_part(torso, _sph(0.045, 0.09), bald, Vector3(0.08, 0.24, -0.06))   # mange
+	_limb_part(torso, _sph(0.035, 0.07), bald, Vector3(-0.09, 0.08, 0.05))
+	_limb_part(torso, _box(Vector3(0.012, 0.24, 0.01)), thread, Vector3(0, 0.14, -0.118), false)   # the seam
+	for k in 6:
+		_limb_part(torso, _box(Vector3(0.045, 0.007, 0.008)), thread, Vector3(0, 0.04 + k * 0.042, -0.12), false)
+	mm_neck = _joint(torso, "head", Vector3(0, 0.33, 0))
+	_limb_part(mm_neck, _sph(0.1, 0.2), fur, Vector3(0, 0.08, 0.01))
+	_limb_part(mm_neck, _sph(0.075, 0.15), dark, Vector3(0, 0.065, -0.055)).scale = Vector3(1.0, 1.05, 0.65)
+	_limb_part(mm_neck, _box(Vector3(0.03, 0.05, 0.012)), tuft, Vector3(0, 0.13, -0.085))   # white blaze
+	_limb_part(mm_neck, _sph(0.022, 0.044), glass, Vector3(-0.03, 0.08, -0.1), false)
+	_limb_part(mm_neck, _cyl(0.024, 0.024, 0.01, 8), _black(), Vector3(0.032, 0.078, -0.1), false).rotation.x = PI * 0.5   # the button
+	_limb_part(mm_neck, _box(Vector3(0.05, 0.004, 0.006)), thread, Vector3(0, 0.03, -0.108), false)   # mouth sewn shut
+	for k in 3:
+		_limb_part(mm_neck, _box(Vector3(0.006, 0.03, 0.006)), thread, Vector3(-0.018 + k * 0.018, 0.03, -0.11), false)
+	for sx in [-1.0, 1.0]:
+		_limb_part(mm_neck, _box(Vector3(0.02, 0.15, 0.12)), tuft, Vector3(sx * 0.11, 0.1, 0.0)).rotation.z = sx * 0.55   # ear tufts
+		var sh_ := _joint(torso, "arm_%d" % int(sx), Vector3(sx * 0.12, 0.27, 0))
+		_limb_part(sh_, _cyl(0.024, 0.02, 0.22, 6), fur, Vector3(0, -0.11, 0))
+		var el := _joint(sh_, "elbow_%d" % int(sx), Vector3(0, -0.22, 0))
+		_limb_part(el, _cyl(0.02, 0.017, 0.22, 6), fur, Vector3(0, -0.11, 0))
+		var hand := _limb_part(el, _box(Vector3(0.04, 0.06, 0.03)), dark, Vector3(0, -0.25, 0))
+		mm_hands.append(hand)
+		if sx < 0.0:
+			_limb_part(el, _cyl(0.005, 0.005, 0.1, 4), wire, Vector3(0.02, -0.28, 0.01), false).rotation.z = 0.5   # wire out of the wrist
+		else:
+			held_rat = Node3D.new()
+			hand.add_child(held_rat)
+			held_rat.position = Vector3(0, -0.45, 0)
+			held_rat.rotation.x = -PI * 0.5   # by the tail, the rest of it hanging
+			var rf := StandardMaterial3D.new()
+			rf.albedo_color = Color(0.26, 0.22, 0.19)
+			for q in [[Vector3(0.22, 0.2, 0.36), Vector3.ZERO], [Vector3(0.16, 0.15, 0.16), Vector3(0, 0.02, -0.24)], [Vector3(0.03, 0.03, 0.4), Vector3(0, 0, 0.36)]]:
+				var mi := MeshInstance3D.new()
+				mi.mesh = _box(q[0])
+				mi.material_override = rf
+				mi.position = q[1]
+				held_rat.add_child(mi)
+			held_rat.visible = false
+		var hp_ := _joint(hips, "leg_%d" % int(sx), Vector3(sx * 0.07, 0.0, 0.02))
+		_limb_part(hp_, _cyl(0.03, 0.024, 0.2, 6), fur, Vector3(0, -0.1, 0))
+		var kn := _joint(hp_, "knee_%d" % int(sx), Vector3(0, -0.2, 0))
+		_limb_part(kn, _cyl(0.022, 0.018, 0.2, 6), fur, Vector3(0, -0.1, 0))
+		_limb_part(kn, _box(Vector3(0.045, 0.025, 0.08)), dark, Vector3(0, -0.21, -0.02))
+	var parent := hips
+	for k in 9:   # long ringed tail, hanging
+		var seg := _joint(parent, "tail%d" % k, Vector3(0, -0.02, 0.06) if k == 0 else Vector3(0, -0.1, 0))
+		_limb_part(seg, _cyl(0.025 - k * 0.0015, 0.025 - k * 0.0015, 0.11, 6), dark if k % 2 == 0 else fur, Vector3(0, -0.05, 0))
+		parent = seg
+	model.scale = Vector3.ONE * 1.2
+	_mm_pose("hang", true)
+	var sh := BoxShape3D.new()
+	sh.size = Vector3(0.5, 0.95, 0.45)
+	_shape(sh, Vector3(0, 0.55, 0))
+	# its lines: head and both hands, up into the dark
+	line_mat = StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	line_mat.albedo_color = Color(0.8, 0.8, 0.75, 0.3)
+	line_mat.emission_enabled = true
+	line_mat.emission = Color(0.75, 1.0, 0.2)
+	line_mat.emission_energy_multiplier = 0.0
+	var cyl := _cyl(1.0, 1.0, 1.0, 4)
+	for tie in [mm_neck, mm_hands[0], mm_hands[1]]:
+		var l := MeshInstance3D.new()
+		l.mesh = cyl
+		l.material_override = line_mat
+		l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		l.top_level = true
+		add_child(l)
+		lines.append([l, tie, Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7))])
+
+
+func _joint(parent: Node3D, name: String, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	rig.add(name, n)
+	return n
+
+
+func _limb_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, flashy := true) -> MeshInstance3D:
+	var mi := _part(mesh, mat, pos, Vector3.ZERO, flashy)
+	mi.reparent(parent, false)
+	mi.position = pos
+	return mi
+
+
+## Poses: hung up by its hands, head lolling; gone slack when the lines drop it; one arm back
+## over its head with a rat; the throw. Any joint not named keeps its last target.
+const MM_POSES := {
+	"hang": {"torso": Vector3(0.1, 0, 0), "head": Vector3(0.7, 0.2, 0.55), "arm_1": Vector3(2.9, 0, 0.3), "arm_-1": Vector3(2.9, 0, -0.3),
+		"elbow_1": Vector3(0.35, 0, 0), "elbow_-1": Vector3(0.25, 0, 0), "leg_1": Vector3(0.1, 0, 0.12), "leg_-1": Vector3(0.05, 0, -0.1),
+		"knee_1": Vector3(-0.2, 0, 0), "knee_-1": Vector3(-0.35, 0, 0), "hips": Vector3.ZERO,
+		"tail0": Vector3(0.3, 0, -0.04), "tail1": Vector3(0.3, 0, 0.06), "tail2": Vector3(0.3, 0, -0.04), "tail3": Vector3(0.3, 0, 0.06), "tail4": Vector3(0.3, 0, -0.04), "tail5": Vector3(0.3, 0, 0.06), "tail6": Vector3(0.3, 0, -0.04), "tail7": Vector3(0.3, 0, 0.06), "tail8": Vector3(0.3, 0, -0.04)},
+	"limp": {"torso": Vector3(0.45, 0, 0.2), "head": Vector3(1.1, 0, 0.9), "arm_1": Vector3(0.3, 0, 0.35), "arm_-1": Vector3(0.1, 0, -0.4),
+		"elbow_1": Vector3(0.4, 0, 0), "elbow_-1": Vector3(0.2, 0, 0), "leg_1": Vector3(0.4, 0, 0.3), "leg_-1": Vector3(0.2, 0, -0.2),
+		"knee_1": Vector3(-0.6, 0, 0), "knee_-1": Vector3(-0.3, 0, 0)},
+	"windup": {"torso": Vector3(0.3, 0, 0), "head": Vector3(-0.2, 0, 0.7), "arm_1": Vector3(-2.6, 0, 0.2), "elbow_1": Vector3(-1.0, 0, 0),
+		"arm_-1": Vector3(2.9, 0, -0.3), "elbow_-1": Vector3(0.2, 0, 0)},
+	"throw": {"torso": Vector3(-0.5, 0, 0), "head": Vector3(0.5, 0, -0.5), "arm_1": Vector3(1.5, 0, 0), "elbow_1": Vector3(0.1, 0, 0)},
+}
+
+
+func _mm_pose(name: String, snap_it := false) -> void:
+	rig.pose(MM_POSES[name], snap_it)
+
+
 func _black() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0, 0, 0)
@@ -393,6 +568,18 @@ func _physics_process(delta: float) -> void:
 	var to_p: Vector3 = p.global_position - global_position
 	var flat := Vector3(to_p.x, 0, to_p.z)
 	var dist := flat.length()
+	if thrown:
+		_fly(delta, ts, p)
+		return
+	if flipped > 0.0:
+		flipped -= dt
+		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+		move_and_slide()
+		if flipped <= 0.0:   # rights itself and goes
+			model.rotation = Vector3.ZERO
+			model.position.y = 0.0
+			active = true
+		return
 	if not active and not G.main.peace:
 		if dist < (14.0 if kind == Kind.MOTH else 22.0) and _los(p):   # it has to actually see you. no hearing through walls
 			_wake()
@@ -407,6 +594,8 @@ func _physics_process(delta: float) -> void:
 			_ai_raccoon(delta, dt, ts, p, dist)
 		Kind.DEER:
 			_ai_deer(delta, dt, ts, p, dist, flat)
+		Kind.MARMOSET:
+			_ai_marmoset(delta, dt, ts, p, dist, flat)
 	if global_position.y < -30.0:
 		G.main.enemies.erase(self)
 		queue_free()
@@ -612,12 +801,14 @@ func _ai_raccoon(delta: float, dt: float, ts: float, p, dist: float) -> void:
 		look_t = 0.3
 		if loot == null and carried < 3 and not G.main.peace:
 			loot = _find_loot()
+	if active and dist < 1.6 and fury <= 0.0:
+		_provoke()   # you trod on it
+	if fury > 0.0:
+		_raccoon_fury(delta, dt, ts, p, dist)
+		return
 	var goal: Vector3
 	var spd := speed
-	var fight: bool = active and dist < 4.0 and carried == 0 and loot == null
-	if fight:
-		goal = p.global_position   # cornered, or you hit it: it fights
-	elif loot != null:
+	if loot != null:
 		goal = loot.global_position
 	elif carried > 0:
 		goal = den
@@ -650,10 +841,243 @@ func _ai_raccoon(delta: float, dt: float, ts: float, p, dist: float) -> void:
 			G.main.world.add_child(b)
 		carried = 0
 		G.play("chitter", global_position, -3.0, 0.8)
-	if fight and dist < 1.2 and attack_cd <= 0.0:
+
+
+## Shot, batted or trodden on: it drops everything and goes for you.
+func _provoke() -> void:
+	if fury <= 0.0:
+		G.play("chitter", global_position, 6.0, 0.6)
+		G.play("squeak", global_position, 2.0, 0.55)
+		dart_t = 0.0
+	fury = FURY
+	loot = null
+	active = true
+
+
+## How boxed in it is: rays out in eight directions, 0 on open floor, 1 in a closet.
+func _measure_tight() -> void:
+	var space := get_world_3d().direct_space_state
+	var total := 0.0
+	var from := global_position + Vector3(0, 0.4, 0)
+	for k in 8:
+		var d := Vector3(cos(k * TAU / 8.0), 0, sin(k * TAU / 8.0))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + d * 7.0, 1))
+		total += from.distance_to(hit["position"]) if not hit.is_empty() else 7.0
+	tight = clampf((6.5 - total / 8.0) / 4.0, 0.0, 1.0)
+
+
+## Provoked. Darts in short zigzags, doubles back, hops, ricochets off walls, and bites in a flurry.
+## In a tight room it's faster and bites quicker, and there's nowhere to put distance on it.
+func _raccoon_fury(delta: float, dt: float, ts: float, p, dist: float) -> void:
+	var sees := _los(p)
+	fury -= dt
+	if sees and dist < 10.0:
+		fury = maxf(fury, 1.5)
+	tight_t -= dt
+	if tight_t <= 0.0:
+		tight_t = 0.4
+		_measure_tight()
+	var spd := lerpf(8.5, 11.5, tight)   # faster than you anywhere, much faster boxed in
+	var to: Vector3 = p.global_position - global_position
+	to.y = 0.0
+	if not sees or dist > 7.0:
+		_walk(p.global_position, spd, delta, dt, ts)   # round corners after you
+	else:
+		dart_t -= dt
+		if dart_t <= 0.0:
+			dart_t = randf_range(0.1, 0.32) * (1.0 - 0.35 * tight)
+			zig = -zig
+			var r := randf()
+			var toward := to.normalized()
+			if attack_cd <= 0.0 and dist < 3.0 and r < 0.7:
+				dart = toward.rotated(Vector3.UP, randf_range(-0.25, 0.25))   # ready to bite: straight in
+			elif r < 0.15 and dist < 4.0:
+				dart = -toward.rotated(Vector3.UP, randf_range(-0.8, 0.8))   # doubles back, to come again
+			elif dist < 2.2:
+				dart = toward.rotated(Vector3.UP, zig * randf_range(0.0, 1.4))   # all over you
+			else:
+				dart = toward.rotated(Vector3.UP, zig * randf_range(0.35, 1.1))   # zigzag in
+			if is_on_floor() and randf() < 0.22:
+				velocity.y = randf_range(3.5, 5.5)   # a hop
+		knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
+		velocity.x = dart.x * spd * ts + knock.x
+		velocity.z = dart.z * spd * ts + knock.z
+		velocity.y -= 20.0 * delta
+		move_and_slide()
+		if is_on_wall():
+			var n := get_wall_normal()
+			n.y = 0.0
+			dart = dart.bounce(n.normalized()).normalized()   # off the wall and straight back in
+			dart_t = maxf(dart_t, 0.12)
+		rotation.y = atan2(-dart.x, -dart.z)
+	model.rotation.z = randf_range(-0.3, 0.3)
+	model.position.y = absf(sin(t * 32.0)) * 0.1
+	for k in legs.size():
+		(legs[k] as Node3D).rotation.x = sin(t * 40.0 + k * 1.7) * 0.9
+	if dist < 1.5 and absf(p.global_position.y - global_position.y) < 1.5 and attack_cd <= 0.0:
 		p.take_damage(bite)
-		attack_cd = 0.9
-		G.play("chitter", global_position, 3.0, 0.7)
+		attack_cd = lerpf(0.75, 0.35, tight) * randf_range(0.8, 1.2)
+		G.play("chitter", global_position, 4.0, randf_range(0.6, 0.85))
+		G.main.shake(0.25)
+	squeak_t -= dt
+	if squeak_t <= 0.0:
+		squeak_t = randf_range(0.25, 0.7)
+		G.play("chitter", global_position, 0.0, randf_range(0.5, 1.4))
+	if fury <= 0.0:
+		model.rotation.z = 0.0
+		for l in legs:
+			(l as Node3D).rotation.x = 0.0
+
+
+## Hangs in the trees on its lines, twitching. Once it has seen you it is worked like a puppet:
+## dead still for a beat, then yanked across the clearing on its lines so it swings, or dropped
+## almost to the ground, slack, and hauled back up. Every couple of seconds it hauls a rat up
+## by the tail and throws it at you. The rats are real: they land, lie on their backs a moment,
+## and come for you.
+func _ai_marmoset(_delta: float, dt: float, _ts: float, p, dist: float, flat: Vector3) -> void:
+	rig.step(dt)
+	mm_t -= dt
+	mm_twitch -= dt
+	var toward: Vector3 = flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
+	if not active:
+		if mm_twitch <= 0.0:
+			mm_twitch = randf_range(0.5, 2.5)
+			rig.twitch(1, 0.8, randf() < 0.6)
+			_mm_pose("hang")
+		anchor += Vector3(sin(t * 0.3), 0, cos(t * 0.23)) * 0.15 * dt   # a slow drift, as if a breeze
+	else:
+		var face := atan2(-toward.x, -toward.z)
+		rotation.y = lerp_angle(rotation.y, face, minf(1.0, dt * 3.0))
+		match mm_state:
+			"hang":
+				if mm_twitch <= 0.0:   # something works one limb at a time
+					mm_twitch = randf_range(0.15, 0.6)
+					rig.twitch(1, 1.3, true)
+				if mm_t <= 0.0:
+					my_rats = my_rats.filter(func(r): return is_instance_valid(r) and not r.dying)
+					if shoot_cd <= 0.0 and _los(p) and dist < MM_RANGE and my_rats.size() < MM_RATS:
+						mm_state = "windup"
+						mm_t = randf_range(0.6, 0.85)
+						rotation.y = face
+						_mm_pose("windup", true)
+						held_rat.visible = true
+						G.play("wail", global_position, 0.0, randf_range(0.85, 1.15))
+					elif randf() < 0.25:
+						mm_state = "drop"   # the lines let go
+						mm_t = randf_range(0.7, 1.1)
+						hang_to = MM_CANOPY - 0.6
+						swing.y = -6.0
+						rig.stiff = 6.0
+						_mm_pose("limp")
+					else:
+						mm_state = "hang"   # yanked somewhere else on its lines
+						mm_t = randf_range(0.35, 1.3)
+						var bearing := atan2(global_position.x - p.global_position.x, global_position.z - p.global_position.z) + randf_range(-1.0, 1.0)
+						var want: Vector3 = p.global_position + Vector3(sin(bearing), 0, cos(bearing)) * randf_range(7.0, 13.0)
+						var jump := Vector3(want.x - anchor.x, 0, want.z - anchor.z).limit_length(4.0)
+						anchor += jump
+						hang_to = randf_range(MM_CANOPY - 6.5, MM_CANOPY - 4.5)
+						rig.convulse(0.4)
+						G.play("swing", global_position, -10.0, 0.5)
+			"drop":
+				if mm_twitch <= 0.0:
+					mm_twitch = randf_range(0.2, 0.4)
+					rig.twitch(1, 0.6, false)
+				if mm_t <= 0.0:   # hauled back up, all at once
+					mm_state = "hang"
+					mm_t = randf_range(0.3, 0.8)
+					hang_to = MM_CANOPY - 5.0
+					swing.y = 9.0
+					rig.stiff = 70.0
+					_mm_pose("hang", true)
+					G.play("swing", global_position, -6.0, 0.4)
+			"windup":
+				rotation.y = face
+				if mm_twitch <= 0.0:
+					mm_twitch = 0.1
+					rig.twitch(1, 0.4, true)
+				if mm_t <= 0.0:
+					_mm_throw(p)
+	# dangling: a spring to the end of its lines, loose enough to swing
+	hang = move_toward(hang, hang_to, dt * (9.0 if hang_to > hang else 5.0))
+	var rest := anchor + Vector3(0, -hang, 0)
+	swing += ((rest - global_position) * 16.0 - swing * 2.0) * dt
+	knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
+	global_position += (swing + knock) * dt
+	model.rotation.x = clampf(swing.z * 0.06, -0.5, 0.5)
+	model.rotation.z = clampf(-swing.x * 0.06, -0.5, 0.5)
+	_draw_lines()
+
+
+func _draw_lines() -> void:
+	var high := clampf(G.fumes + G.trip * 0.8, 0.0, 1.0)
+	line_mat.albedo_color = Color(0.8, 0.8, 0.75, lerpf(0.25, 0.9, high))
+	line_mat.emission_energy_multiplier = high * 4.0
+	var r := lerpf(0.006, 0.02, high)
+	for l in lines:
+		var a: Vector3 = (l[1] as Node3D).global_position
+		var b: Vector3 = anchor + l[2]
+		var d := b - a
+		var y := d.normalized()
+		var x := y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.FORWARD).normalized()
+		var z := x.cross(y)
+		(l[0] as MeshInstance3D).global_transform = Transform3D(Basis(x * r, y * d.length(), z * r), (a + b) * 0.5)
+
+
+## The rat it was holding comes off its tail and at you: a real rat, on a lob that lands where
+## you are standing now.
+func _mm_throw(p) -> void:
+	held_rat.visible = false
+	_mm_pose("throw", true)
+	var from: Vector3 = held_rat.global_position
+	var target: Vector3 = p.global_position + Vector3(0, 0.6, 0)
+	var d := target - from
+	var flight := maxf(0.15, Vector2(d.x, d.z).length() / MM_THROW)
+	var r := Enemy.new()
+	r.kind = Kind.RAT
+	r.thrown = true
+	r.velocity = Vector3(d.x / flight, d.y / flight + 0.5 * THROWN_G * flight, d.z / flight)
+	G.main.world.add_child(r)
+	r.global_position = from
+	my_rats.append(r)
+	G.play("squeak", from, 3.0, 1.7)
+	G.play("swing", from, 0.0, 1.3)
+	shoot_cd = randf_range(1.8, 3.2)
+	mm_state = "hang"
+	mm_t = randf_range(0.4, 0.7)
+
+
+# ---------------------------------------------------------------- thrown rats
+
+const THROWN_G := 14.0
+
+
+## In the air, tumbling. Whatever it hits first, you included, it lands.
+func _fly(delta: float, ts: float, p) -> void:
+	velocity.y -= THROWN_G * delta * ts
+	model.rotation += tumble * delta * ts
+	var keep := velocity
+	velocity = keep * ts
+	move_and_slide()
+	velocity = keep
+	var chest: Vector3 = p.global_position + Vector3(0, 0.9, 0)
+	if (global_position + Vector3(0, 0.3, 0)).distance_to(chest) < 0.9:
+		p.take_damage(bite)
+		G.main.shake(0.4)
+		_land()
+	elif get_slide_collision_count() > 0:
+		_land()
+
+
+## On its back, legs in the air, for a moment. Then up and at you.
+func _land() -> void:
+	thrown = false
+	flipped = 0.2
+	velocity = Vector3(0, velocity.y if velocity.y < 0.0 else 0.0, 0)
+	model.rotation = Vector3(0, model.rotation.y, PI)
+	model.position.y = 0.6
+	G.play("squeak", global_position, 0.0, randf_range(0.6, 0.8))
+	G.play("hit", global_position, -6.0, 0.6)
 
 
 func _find_loot():
@@ -832,6 +1256,11 @@ func take_damage(d: float, dir: Vector3) -> void:
 	flash = 1.0
 	if kind == Kind.MOTH and not active:
 		_wake()   # shot before it saw you: the whole roost comes
+	if kind == Kind.RACCOON:
+		_provoke()
+	if kind == Kind.MARMOSET:
+		rig.convulse(1.5)
+		swing += Vector3(randf_range(-3, 3), 4.0, randf_range(-3, 3))   # yanked when it's hit
 	active = true
 	var k := Vector3(dir.x, 0, dir.z)
 	if k.length() > 0.01:

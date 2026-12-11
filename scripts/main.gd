@@ -34,6 +34,9 @@ var base_ambient := 0.35
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
+var rebinding := ""   # the action waiting for a key on the pause screen
+var devroom := ""      # "castle": Rook & Rot's castle with our enemies in it (play.bat castle)
+var woods_loop := false   # play.bat woods: every floor is a fresh woods, dying starts you in the woods again
 var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
 var shot_path := ""
 var shot_frames := 0
@@ -48,7 +51,12 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G.main = self
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--start="):   # a normal game, just from a later floor
+		if a == "--start=castle":   # a normal game, in the castle dev room
+			devroom = "castle"
+		elif a == "--start=woods":   # the woods, over and over
+			woods_loop = true
+			start_floor = 5
+		elif a.begins_with("--start="):   # a normal game, just from a later floor
 			start_floor = maxi(1, a.substr(8).to_int())
 		else:
 			testing = true
@@ -74,32 +82,53 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- setup
 
-func _bind(action: String, keys: Array, buttons: Array = []) -> void:
-	if not InputMap.has_action(action):
-		InputMap.add_action(action)
-	G.binds[action] = {"keys": keys, "buttons": buttons}
-	for k in keys:
-		var e := InputEventKey.new()
-		e.physical_keycode = k
-		InputMap.action_add_event(action, e)
-	for b in buttons:
-		var mb := InputEventMouseButton.new()
-		mb.button_index = b
-		InputMap.action_add_event(action, mb)
-
-
 func _setup_input() -> void:
-	_bind("move_forward", [KEY_W, KEY_UP])
-	_bind("move_back", [KEY_S, KEY_DOWN])
-	_bind("move_left", [KEY_A, KEY_LEFT])
-	_bind("move_right", [KEY_D, KEY_RIGHT])
-	_bind("jump", [KEY_SPACE])
-	_bind("reload", [KEY_R])
-	_bind("interact", [KEY_E])
-	_bind("melee", [KEY_F, KEY_V], [MOUSE_BUTTON_MIDDLE])
-	_bind("fire", [], [MOUSE_BUTTON_LEFT])
-	_bind("huff", [KEY_Q], [MOUSE_BUTTON_RIGHT])
-	_bind("pause", [KEY_ESCAPE])
+	G.load_controls(not testing)
+
+
+func _key_bound(k: int) -> bool:
+	for a in G.binds:
+		if k in G.binds[a]["keys"]:
+			return true
+	return false
+
+
+## A click on the pause screen: a row of hud.gd's menu.
+func _pause_click(hit: String) -> void:
+	match hit:
+		"":
+			return
+		"resume":
+			_pause(false)
+			return
+		"invert":
+			G.invert_y = not G.invert_y
+			G.save_controls()
+		"reset":
+			G.reset_controls()
+		_:
+			rebinding = hit
+	G.play("cyl_open", null, -8.0)
+
+
+## Waiting for the new key: the next key or mouse button press takes the action. Esc cancels.
+func _catch_rebind(event: InputEvent) -> void:
+	var key := 0
+	var button := 0
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE:
+			rebinding = ""
+			get_viewport().set_input_as_handled()
+			return
+		key = event.physical_keycode
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2]:
+			button = event.button_index
+	if key == 0 and button == 0:
+		return
+	G.rebind(rebinding, key, button)
+	rebinding = ""
+	get_viewport().set_input_as_handled()
 
 
 func _setup_audio() -> void:
@@ -164,7 +193,7 @@ func _setup_canvas() -> void:
 
 
 func _apply_theme(theme: String) -> void:
-	env.background_color = Color(0.07, 0.09, 0.14) if theme == "woods" else Color.BLACK   # night sky
+	env.background_color = Color(0.07, 0.09, 0.14) if theme == "woods" else Color(0.045, 0.04, 0.07) if theme == "carnival" else Color.BLACK   # night sky
 	match theme:
 		"woods":
 			env.ambient_light_color = Color(0.4, 0.47, 0.6)
@@ -182,11 +211,35 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.2
 			base_fog = Color(0.02, 0.07, 0.07)
 			env.fog_density = 0.03
+		"carnival":
+			# a cloudy night, mist on the ground, the string lights doing what they can
+			env.ambient_light_color = Color(0.4, 0.4, 0.55)
+			env.ambient_light_energy = 0.7
+			base_fog = Color(0.08, 0.075, 0.1)
+			env.fog_density = 0.032
+		"house":
+			# a storm outside, candles inside, the cold blue of the windows between them
+			env.ambient_light_color = Color(0.36, 0.38, 0.5)
+			env.ambient_light_energy = 0.5
+			base_fog = Color(0.05, 0.05, 0.07)
+			env.fog_density = 0.03
+		"club":
+			# dark, hazy, and all the light is coloured
+			env.ambient_light_color = Color(0.4, 0.25, 0.6)
+			env.ambient_light_energy = 0.3
+			base_fog = Color(0.09, 0.04, 0.13)
+			env.fog_density = 0.035
 		"cellar":
 			env.ambient_light_color = Color(0.42, 0.42, 0.38)
 			env.ambient_light_energy = 0.75
 			base_fog = Color(0.035, 0.06, 0.055)
 			env.fog_density = 0.009
+		"castle":
+			env.background_color = Color(0.1, 0.11, 0.17)   # dusk over the marsh
+			env.ambient_light_color = Color(0.5, 0.5, 0.62)
+			env.ambient_light_energy = 1.2
+			base_fog = Color(0.14, 0.15, 0.2)
+			env.fog_density = 0.012
 		"theater":
 			env.ambient_light_color = Color(0.45, 0.2, 0.45)
 			env.ambient_light_energy = 0.35
@@ -211,7 +264,7 @@ func start_run() -> void:
 	G.floor_num = start_floor
 	G.kills = 0
 	player.reset_run()
-	player.has_gun = start_floor > 1   # the rat is only on floor 1
+	player.has_gun = start_floor > 1 or devroom != ""   # the rat is only on floor 1
 	G.state = "play"
 	input_block = 0.3
 	_grab_mouse()
@@ -219,7 +272,8 @@ func start_run() -> void:
 
 
 func next_floor() -> void:
-	G.floor_num += 1
+	if not woods_loop:
+		G.floor_num += 1
 	G.play("portal")
 	load_floor(G.floor_num)
 
@@ -232,15 +286,31 @@ func load_floor(n: int) -> void:
 	npcs.clear()
 	boss = null
 	peace = true
+	if devroom == "castle" and G.state != "title":
+		_load_castle()
+		return
 	level = Level.new()
 	world.add_child(level)
 	G.level = level
 	var th := G.theme_for(n)
 	level.build(n, th, randi())
 	_apply_theme(th)
+	mus.set_area(th)
 	player.place(level.start_pos(), 0.0)
 	_spawn_npcs()
 	hud.banner(G.floor_title(n))
+
+
+func _load_castle() -> void:
+	var room := CastleRoom.new()
+	level = room
+	world.add_child(room)
+	G.level = room
+	room.build(1, "castle", randi())
+	_apply_theme("castle")
+	player.place(room.start_pos(), 0.0)
+	room.spawn_enemies()
+	hud.banner("DEV ROOM  //  THE CASTLE", "borrowed from rook & rot")
 
 
 func game_over() -> void:
@@ -275,12 +345,15 @@ func toggle_fullscreen() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if rebinding != "":
+		_catch_rebind(event)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F11 or (event.physical_keycode == KEY_ENTER and event.alt_pressed):
 			toggle_fullscreen()
 			get_viewport().set_input_as_handled()
 			return
-		if event.physical_keycode == KEY_M:
+		if event.physical_keycode == KEY_M and not _key_bound(KEY_M):
 			mus.toggle_mute()
 			get_viewport().set_input_as_handled()
 			return
@@ -301,7 +374,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				start_run()
 		"paused":
 			if clicked:
-				_pause(false)
+				_pause_click(hud.menu_hit(event.position))
 		"play":
 			if clicked and not testing and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				_grab_mouse()
@@ -463,8 +536,12 @@ func _parse_args() -> void:
 			shot_fwd = a.substr(6).to_float()
 		elif a.begins_with("--end="):
 			shot_end_override = a.substr(6).to_int()
+		elif a.begins_with("--seed="):   # the same floor every run
+			seed(a.substr(7).to_int())
 		elif a.begins_with("--area="):   # stand in the middle of area N
 			shot_area = a.substr(7).to_int()
+		elif a == "--castle":   # the castle dev room
+			devroom = "castle"
 
 
 var shot_combat := false
@@ -498,6 +575,35 @@ func _start_shot() -> void:
 	if shot_area >= 0 and level.plan != null:
 		var ac := level.area_center(clampi(shot_area, 0, level.plan.areas.size() - 1))
 		player.global_position = Vector3(ac.x, player.global_position.y, ac.z)
+	for a in args:
+		if a.begins_with("--room=") and level.plan != null:   # just inside the first room of this type, looking in
+			for k in level.plan.areas.size():
+				var ar: Dictionary = level.plan.areas[k]
+				if ar["type"] == a.substr(7):
+					var r: Rect2i = ar["main"]
+					var d: Vector2i = ar["in"]
+					var c := level.area_center(k)
+					var back := c + Vector3(d.x, 0, d.y) * (r.size.x if d.x != 0 else r.size.y) * 0.32
+					var v := c - back
+					player.place(Vector3(back.x, player.global_position.y, back.z), atan2(-v.x, -v.z))   # looking at the middle
+					break
+	if "--pacing" in args and level.plan != null:   # each area's heat and how many are in it
+		var per := {}
+		for e in enemies:
+			var ar: int = level.area_of(e.global_position)
+			per[ar] = per.get(ar, 0) + 1
+		var line := ""
+		for i in level.plan.areas.size():
+			var ty: String = level.plan.areas[i]["type"]
+			if ty == "door":
+				continue
+			line += "%s%d:%s x%.1f=%d  " % ["" if line == "" else "", i, ty.substr(0, 4), level.heat[i] if i < level.heat.size() else 1.0, per.get(i, 0)]
+		print("[Info] floor %d pacing: %s" % [G.floor_num, line])
+		var kinds := {}
+		for e in enemies:
+			var kn: String = Enemy.Kind.keys()[e.kind].to_lower()
+			kinds[kn] = kinds.get(kn, 0) + 1
+		print("[Info] floor %d kinds: %s" % [G.floor_num, str(kinds)])
 	if "--peace" in args:   # nothing to fight, just look
 		for e in enemies.duplicate():
 			e.queue_free()
@@ -530,7 +636,7 @@ func _start_shot() -> void:
 				e.queue_free()
 			enemies.clear()
 			var k: int = {"rat": Enemy.Kind.RAT, "moth": Enemy.Kind.MOTH, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH,
-				"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER}[hit_kind]
+				"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "marmoset": Enemy.Kind.MARMOSET}[hit_kind]
 			var at: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -5.0)
 			spawn_enemy(k, Vector3(at.x, 0.1 if k != Enemy.Kind.MOTH else 2.5, at.z))
 			enemies[-1].active = true
@@ -559,10 +665,20 @@ func _start_shot() -> void:
 			for e in enemies.duplicate():
 				e.queue_free()
 			enemies.clear()
-			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER}[a.substr(10)]
+			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "marmoset": Enemy.Kind.MARMOSET}[a.substr(10)]
 			var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.2 if kk != Enemy.Kind.DEER else -4.5)
 			spawn_enemy(kk, at)
 			enemies[-1].rotation.y = shot_yaw + PI * 0.75
+			for b in args:
+				if b.begins_with("--mmpose=") and kk == Enemy.Kind.MARMOSET:   # hold it in a pose to look at
+					enemies[-1].mm_twitch = 999.0
+					enemies[-1]._mm_pose(b.substr(9), true)
+					enemies[-1].held_rat.visible = b.substr(9) == "windup"
+					var mm = enemies[-1]   # lowered to eye height, to look it in the face
+					mm.hang = Enemy.MM_CANOPY - 0.9
+					mm.hang_to = mm.hang
+					mm.global_position = mm.anchor + Vector3(0, -mm.hang, 0)
+					mm.rotation.y = shot_yaw + PI   # facing you
 			var l := OmniLight3D.new()
 			l.light_energy = 2.5
 			l.omni_range = 7.0
@@ -583,12 +699,40 @@ func _start_shot() -> void:
 		enemies.clear()
 		spawn_enemy(Enemy.Kind.DEER, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -9.0))
 		enemies[-1].active = true
+	if "--marmoset" in args:   # one 8 m ahead, awake, throwing. you stand still and take it
+		peace = false
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		spawn_enemy(Enemy.Kind.MARMOSET, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -8.0))
+		enemies[-1].active = true
+	if "--fury" in args:   # a raccoon 3 m ahead, provoked. how fast does it take you apart here?
+		peace = false
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		spawn_enemy(Enemy.Kind.RACCOON, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.0))
+		enemies[-1].active = true
+		enemies[-1]._provoke()
 	if "--moths" in args:   # a roost of three a little way ahead of you
 		peace = false
 		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
 		for k in 3:
 			spawn_enemy(Enemy.Kind.MOTH, ahead + Vector3(k * 0.6 - 0.6, 0, 0))
 	shot_combat = "--combat" in args
+	if "--pausemenu" in args:   # pause, flip invert, rebind jump to K, check it took
+		var tr := get_tree()
+		tr.create_timer(0.5).timeout.connect(_pause.bind(true))
+		tr.create_timer(0.8).timeout.connect(_pause_click.bind("invert"))
+		tr.create_timer(1.0).timeout.connect(_pause_click.bind("jump"))
+		tr.create_timer(1.2).timeout.connect(_sim_key.bind(KEY_K, true))
+		tr.create_timer(1.25).timeout.connect(_sim_key.bind(KEY_K, false))
+		tr.create_timer(1.4).timeout.connect(_pause_click.bind("melee"))
+		tr.create_timer(1.6).timeout.connect(func() -> void:
+			print("[%s] invert mouse on" % ("Pass" if G.invert_y else "Fail"))
+			print("[%s] jump is K: %s" % ["Pass" if G.binds["jump"]["keys"] == [KEY_K] and G.binds["jump"]["buttons"].is_empty() else "Fail", G.bind_name("jump")])
+			print("[%s] K held reads as jump: %s" % ["Pass" if InputMap.action_has_event("jump", _key_ev(KEY_K)) else "Fail", G.bind_name("jump")])
+			print("[%s] melee waiting for a key" % ("Pass" if rebinding == "melee" else "Fail")))
 	if shot_combat:
 		var cp := level.area_center(0)
 		spawn_enemy(Enemy.Kind.RAT, cp + Vector3(-1.5, 0, -1.0))
@@ -603,6 +747,8 @@ func _shot_tick() -> void:
 			print("[Pass] saved title screenshot")
 			get_tree().quit()
 		return
+	if shot_frames == 5 and "--seatcheck" in OS.get_cmdline_user_args():
+		_seat_check()
 	G.fumes = shot_fumes
 	G.trip = shot_trip
 	if shot_handoff and shot_frames == shot_end - 10:
@@ -668,6 +814,14 @@ func _shot_tick() -> void:
 			for e in enemies:
 				if e.kind == Enemy.Kind.DEER:
 					print("[Info] t=%.1fs %s: deer %.1f m away, hp %.0f" % [shot_frames / 60.0, "back turned" if turned else "looking at it", e.global_position.distance_to(player.global_position), player.hp])
+	if ("--marmoset" in cl or "--fury" in cl) and shot_frames % 30 == 0:
+		for e in enemies:
+			if e.kind == Enemy.Kind.MARMOSET:
+				print("[Info] t=%.1fs marmoset %s, %.1f m off, %s; rats in the air %d; your hp %.0f" % [shot_frames / 60.0, e.mm_state,
+						e.global_position.distance_to(player.global_position), "sees you" if e._los(player) else "no sight", get_tree().get_nodes_in_group("spores").size(), player.hp])
+			if e.kind == Enemy.Kind.RACCOON:
+				print("[Info] t=%.1fs raccoon fury %.1f, tight %.2f, %.1f m off; your hp %.0f" % [shot_frames / 60.0, e.fury, e.tight,
+						e.global_position.distance_to(player.global_position), player.hp])
 	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
 		var st := []
 		for e in enemies:
@@ -745,6 +899,39 @@ func _boss_test() -> void:
 
 var rat_last := {}
 var rat_stuck := {}
+
+## Test: does what you stand on match what you see? Drops rays onto cinema seats and carnival
+## bleachers and compares the hit height with the top of the drawn part.
+func _seat_check() -> void:
+	var space := level.get_world_3d().direct_space_state
+	var tally := {"bad": 0, "n": 0}
+	var probe := func(p: Vector3, want: float, what: String) -> void:
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3.0, 0), p + Vector3(0, -0.5, 0), 1)
+		var h := space.intersect_ray(q)
+		if not h.is_empty() and h["collider"].get_parent().has_meta("shroom"):
+			return   # a mushroom growing on it: you stand on that, fine
+		var got: float = h["position"].y if not h.is_empty() else -1.0
+		tally["n"] += 1
+		if absf(got - want) > 0.02:
+			tally["bad"] += 1
+			if tally["bad"] <= 8:
+				print("[Fail] %s at %s: stands at %.2f, drawn top %.2f" % [what, str(p.snapped(Vector3.ONE * 0.01)), got, want])
+	for mi in level.find_children("*", "MultiMeshInstance3D", true, false):
+		var mm: MultiMesh = mi.multimesh
+		if not (mm.mesh is BoxMesh and (mm.mesh as BoxMesh).size.is_equal_approx(Vector3(0.75, 0.45, 0.7))):
+			continue
+		for k in mm.instance_count:
+			var xf: Transform3D = mi.global_transform * mm.get_instance_transform(k)
+			probe.call(xf * Vector3(0, 0, 0), 0.475, "seat")
+			probe.call(xf * Vector3(0, 0, -0.3), 0.475, "seat front edge")
+			probe.call(xf * Vector3(0.3, 0, 0.1), 0.475, "seat side")
+			probe.call(xf * Vector3(0, 0.55, 0.3), 1.225, "seat back")
+	for mi in level.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh is BoxMesh and is_equal_approx((mi.mesh as BoxMesh).size.z, 0.5) and is_equal_approx((mi.mesh as BoxMesh).size.y, 0.08) and level.theme == "carnival":
+			probe.call(mi.global_position, mi.global_position.y + 0.04, "bleacher step")
+	print("[%s] seat check (%s): %d of %d probes off" % ["Pass" if tally["bad"] == 0 else "Fail", level.theme, tally["bad"], tally["n"]])
+	get_tree().quit()
+
 
 ## What a CharacterBody3D actually ran into on its last move. For test logs.
 func _hits(b: CharacterBody3D) -> String:
@@ -952,3 +1139,9 @@ func _sim_mouse(b: MouseButton, down: bool) -> void:
 	e.pressed = down
 	e.shift_pressed = Input.is_physical_key_pressed(KEY_SHIFT)
 	Input.parse_input_event(e)
+
+
+func _key_ev(k: Key) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	return e

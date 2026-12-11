@@ -16,6 +16,7 @@ uniform float metallic_v = 0.0;
 uniform float blotch = 1.0;  // how much spilled paint is on it
 uniform float check = 0.0;   // tile size in meters, 0 = no checkerboard
 uniform vec3 check_color : source_color = vec3(0.2);
+uniform bool use_vertex = false;  // base colour times the mesh's vertex colour (the castle dev room)
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -67,6 +68,9 @@ void fragment() {
 	if (check > 0.0) {
 		vec2 ck = floor(uv / check);
 		tile = mix(base_color, check_color, mod(ck.x + ck.y, 2.0));
+	}
+	if (use_vertex) {
+		tile *= COLOR.rgb;
 	}
 	uv /= grid;
 	vec2 fw = fwidth(uv) + 1e-4;

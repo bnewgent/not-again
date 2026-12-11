@@ -19,7 +19,7 @@ Everything (levels, models, sound, music) is generated in code. There are no ass
 | Right mouse or Q | huff paint |
 | F or middle mouse | nail bat (bat spores back at them) |
 | E | go deeper (at the exit) |
-| Esc | pause |
+| Esc | pause (rebind any control and invert the mouse in there; saved to `user://settings.cfg`) |
 | F11 or Alt+Enter | fullscreen |
 
 ## Layout
@@ -28,5 +28,7 @@ Everything (levels, models, sound, music) is generated in code. There are no ass
 - `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), enemies, cinema screen
 
 Start on a later floor: `play.bat 4` goes straight to the boss, `play.bat 5` starts in the woods.
+
+Dev room: `play.bat castle` drops you in the great hall of Rook & Rot's act one castle (`../rooknrot`) with rats, shrooms, moths, a raccoon and a deer. The castle is a static snapshot, `dev/castle.scn` (the one asset file), made by `tools/castle_export` (instructions at the top of `na_export.gd`). Test flag: `--castle`.
 
 Test screenshot: `Godot_v4.7.2-stable_win64.exe --path . -- --shot=out.png --floor=2 --fumes=0.7`

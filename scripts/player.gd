@@ -128,7 +128,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and G.state == "play":
 		var rel: Vector2 = event.relative
 		yaw -= rel.x * sens
-		pitch = clampf(pitch - rel.y * sens, -1.5, 1.5)
+		pitch = clampf(pitch + rel.y * sens * (1.0 if G.invert_y else -1.0), -1.5, 1.5)
 		mouse_delta += rel
 
 

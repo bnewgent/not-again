@@ -20,6 +20,29 @@ const THEMES := {
 		"aisles": [4.0, 14, 20, 14, 20, true],      # islands of machines, like a supermarket
 		"plaza": [2.2, 15, 20, 13, 18, true],       # wide open, columns, side rooms
 	}},
+	# a carnival, closed, at night: tent canvas for walls and nothing overhead
+	"carnival": {"halls": 0.5, "bends": [1, 2], "width": [3, 4], "rooms": {
+		"closet": [0.6, 5, 7, 5, 7, false],         # behind a ticket booth, the porta-potties
+		"midway": [3.0, 10, 13, 16, 22, true],      # game stalls down both sides, string lights over
+		"carousel": [1.6, 15, 18, 15, 18, true],    # the merry-go-round, turning, nobody on it
+		"bigtop": [1.4, 16, 20, 16, 20, true],      # under the big tent: the ring, bleachers, a spotlight
+		"lot": [1.6, 13, 18, 13, 18, true],         # open ground, carts and hay, the ferris wheel over the fence
+	}},
+	# an old house, shut up for years: narrow halls, rooms off them, everything under dust sheets
+	"house": {"halls": 0.55, "bends": [1, 2], "width": [2, 3], "rooms": {
+		"closet": [0.7, 5, 7, 5, 7, false],         # a pantry, a box room
+		"parlor": [2.6, 11, 15, 11, 15, true],      # sheeted chairs and a sofa, the fireplace, the clock
+		"dining": [2.0, 10, 13, 13, 17, true],      # a long table laid for a dinner nobody ate
+		"library": [2.0, 12, 16, 12, 16, true],     # rows of bookcases you can't see past
+		"bedroom": [1.6, 10, 13, 10, 13, true],     # the four-poster, the wardrobe, the rocking chair
+	}},
+	# 3 a.m. at a club nobody remembers going to. one big dance floor or two, a bar, booths
+	"club": {"halls": 0.35, "bends": [1, 2], "width": [3, 4], "rooms": {
+		"closet": [0.6, 5, 7, 5, 7, false],         # coat check, the toilets
+		"dancefloor": [3.0, 16, 22, 16, 22, true],  # LED floor, mirror ball, lights on trusses, a DJ stage
+		"bar": [2.0, 14, 18, 10, 14, true],         # a long bar, the bottles lit from behind
+		"lounge": [1.6, 12, 16, 12, 16, true],      # velvet booths, candles, red light
+	}},
 	"theater": {"halls": 0.4, "bends": [1, 2], "width": [3, 4], "rooms": {
 		"closet": [0.5, 5, 7, 6, 8, false],
 		"auditorium": [3.5, 16, 22, 17, 22, true],  # seats, screen, curtained bays
@@ -37,6 +60,7 @@ const THEMES := {
 	}},
 }
 const WOODS_H := 9.0
+const CARNIVAL_H := 5.0
 
 var rng: RandomNumberGenerator
 var theme := ""
@@ -151,6 +175,17 @@ func _height(type: String) -> float:
 			if type == "hall":
 				return 2.8
 			return {"door": 2.6, "exit": 4.2, "aisles": 4.4, "plaza": 5.0}.get(type, 3.6)
+		"carnival":
+			return CARNIVAL_H   # open sky, so all one height: no lintels
+		"house":
+			if type == "hall":
+				return 2.7
+			return {"door": 2.4, "start": 3.8, "exit": 3.8, "closet": 2.7, "parlor": 3.8, "dining": 3.6,
+					"library": 4.2, "bedroom": 3.3}.get(type, 3.4)
+		"club":
+			if type == "hall":
+				return 2.8
+			return {"door": 2.6, "exit": 4.2, "closet": 3.0, "dancefloor": 7.5, "bar": 4.2, "lounge": 3.6}.get(type, 3.8)
 		"theater":
 			if type == "hall":
 				return [3.0, 6.0, 8.0][rng.randi() % 3]
@@ -470,6 +505,29 @@ func _fill(a: Dictionary) -> void:
 			_scatter(a, big / 20, "washers", Vector2i(2, 3), Vector2i(2, 5))
 		"auditorium":
 			_bays(a, 14)
+		"midway":
+			_scatter(a, 2, "cart", Vector2i(2, 2), Vector2i(2, 3))
+		"lot":
+			_scatter(a, big / 40, "hay", Vector2i(1, 2), Vector2i(2, 2))
+			_scatter(a, 2, "cart", Vector2i(2, 2), Vector2i(2, 3))
+		"parlor":
+			_bays(a, 3)
+			_scatter(a, 2, "sofa", Vector2i(1, 2), Vector2i(1, 3))
+		"dining":
+			var tl := clampi(maxi(r.size.x, r.size.y) - 7, 4, 8)   # down the long way of the room
+			_one(a, "table", Vector2i(2, tl) if r.size.x <= r.size.y else Vector2i(tl, 2))
+		"library":
+			_rows(a, "books", 1, 4, 3, 5)
+		"bedroom":
+			_one(a, "bed", _turned(3, 2))
+		"dancefloor":
+			_scatter(a, big / 110, "wall", Vector2i(1, 1), Vector2i(1, 1))   # a few pillars, the rest open
+		"bar":
+			_scatter(a, 3, "bar", Vector2i(1, 5), Vector2i(1, 8))
+			_scatter(a, big / 60, "booth", Vector2i(2, 3), Vector2i(3, 3))
+		"lounge":
+			_bays(a, 4)
+			_scatter(a, big / 16, "booth", Vector2i(2, 3), Vector2i(3, 3))
 		"lobby":
 			_scatter(a, big / 16, "counter", Vector2i(2, 4), Vector2i(2, 6))
 			_scatter(a, big / 12, "wall", Vector2i(1, 1), Vector2i(2, 2))
@@ -494,6 +552,15 @@ func _fill(a: Dictionary) -> void:
 			_scatter(a, big / 22, "giant", Vector2i(2, 2), Vector2i(3, 3))
 			_scatter(a, big / 25, "trunk", Vector2i(1, 1), Vector2i(1, 1))
 			_scatter(a, 2, "log", Vector2i(1, 3), Vector2i(1, 5))
+
+
+## One island of this size, somewhere it doesn't block the way.
+func _one(a: Dictionary, kind: String, size: Vector2i) -> void:
+	for k in 12:
+		var r := _somewhere(a, size)
+		if _open(a, r):
+			_island(a, r, kind)
+			return
 
 
 ## A stream running across the room, the long way round from where you came in. The water is

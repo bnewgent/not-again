@@ -43,7 +43,7 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 	if not plan.generate(rng, theme, floor_num):
 		push_error("no floor plan for seed %d" % seed_v)
 	_reserve(0, Rect2(-2.0, -6.8, 4.0, 11.8))   # you and the rat
-	if theme == "woods":
+	if theme in OPEN_SKY:
 		_moon()
 	_build_geometry()
 	var last: int = plan.areas.size() - 1
@@ -58,6 +58,12 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_laundry(i)
 			"theater":
 				_decor_theater(i)
+			"club":
+				_decor_club(i)
+			"carnival":
+				_decor_carnival(i)
+			"house":
+				_decor_house(i)
 			"woods":
 				_decor_woods(i)
 		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
@@ -93,6 +99,12 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
 		light.light_energy = base * (0.15 if rng.randf() < 0.04 else 1.0)
+	if theme == "club":
+		_club_tick(delta)
+	elif theme == "carnival":
+		_carnival_tick(delta)
+	elif theme == "house":
+		_house_tick(delta)
 	for k in fire_lights.size():
 		var fl: OmniLight3D = fire_lights[k]
 		fl.light_energy = fl.get_meta("base") * (0.8 + 0.12 * sin(t * 11.0 + k) + 0.08 * sin(t * 23.7 + k * 2.0))
@@ -190,7 +202,7 @@ func _build_cellar() -> void:
 		_box(Vector3(2.4, 0.07, 0.6), Vector3(0, y, 0), m["wood"], false, shelf)
 		for k in rng.randi_range(2, 5):
 			_cyl(0.08, 0.08, 0.26, Vector3(rng.randf_range(-1.0, 1.0), y + 0.17, rng.randf_range(-0.15, 0.15)), _paint_mat(), false, shelf, 10)
-	_collider(shelf, _shape_box(Vector3(2.5, 2.2, 0.6)), Vector3(0, 1.1, 0))
+	_fit(shelf)
 	for q in [Vector3(4.0, 0, 2.5), Vector3(-12, 0, -16), Vector3(12, 0, -16)]:
 		G.main.spawn_pickup("paint", q)
 	G.main.spawn_pickup("shroom", Vector3(-11, 0, -28))
@@ -431,6 +443,97 @@ func _make_mats() -> void:
 			m["wall"].set_shader_parameter("blotch", 0.0)
 			m["ceil"].set_shader_parameter("blotch", 0.0)
 			m["river"] = _swirl_mat(Color(0.15, 0.17, 0.19), 0.8, 0.08, 0.05)
+		"carnival":
+			# trodden dirt and sawdust, tent canvas, painted wood gone grey
+			m["floor"] = G.neon_mat(Color(0.2, 0.16, 0.11), Color(1.0, 0.3, 0.6), 1.5, 0.0, 1.0, 0.95, 1.0)
+			m["floor"].set_shader_parameter("blotch", 0.0)
+			m["wall"] = ShaderMaterial.new()
+			m["wall"].shader = preload("res://shaders/canvas.gdshader")
+			m["ceil"] = m["wall"]
+			m["door"] = G.neon_mat(Color(0.3, 0.22, 0.15), Color(1.0, 0.55, 0.15), 0.3, 0.0)
+			m["light"] = Color(1.0, 0.72, 0.42)
+			m["roof"] = ShaderMaterial.new()
+			m["roof"].shader = m["wall"].shader
+			m["roof"].set_shader_parameter("use_uv", 1.0)
+			m["paint_r"] = G.neon_mat(Color(0.5, 0.08, 0.06), Color(1.0, 0.15, 0.45), 0.25, 0.0, 1.0, 0.7, 0.8)
+			m["paint_c"] = G.neon_mat(Color(0.62, 0.57, 0.46), Color(0.2, 1.0, 0.8), 0.25, 0.0, 1.0, 0.7, 0.8)
+			m["paint_y"] = G.neon_mat(Color(0.62, 0.45, 0.1), Color(1.0, 0.85, 0.1), 0.25, 0.0, 1.0, 0.6, 0.7)
+			m["paint_b"] = G.neon_mat(Color(0.12, 0.2, 0.38), Color(0.3, 0.5, 1.0), 0.25, 0.0, 1.0, 0.6, 0.7)
+			m["horse"] = G.neon_mat(Color(0.7, 0.67, 0.6), Color(1.0, 1.0, 1.0), 0.3, 0.0, 1.0, 0.8, 0.5)
+			m["gold"] = G.neon_mat(Color(0.55, 0.42, 0.15), Color(1.0, 0.8, 0.2), 0.1, 0.0, 1.0, 0.3, 0.3, 0.8)
+			m["iron"] = G.neon_mat(Color(0.2, 0.2, 0.21), Color(0.3, 0.6, 1.0), 0.2, 0.0, 1.0, 0.6, 0.6, 0.6)
+			m["straw"] = G.neon_mat(Color(0.55, 0.45, 0.22), Color(1.0, 0.9, 0.2), 1.2, 0.0, 1.0, 0.8, 1.0)
+			m["sawdust"] = G.neon_mat(Color(0.5, 0.4, 0.27), Color(1.0, 0.6, 0.2), 2.0, 0.0, 1.0, 0.9, 1.0)
+			m["face"] = G.neon_mat(Color(0.82, 0.8, 0.74), Color(1.0, 1.0, 1.0), 0.15, 0.0, 1.0, 0.5, 0.6)
+			m["bulb"] = G.emat(Color(1.0, 0.76, 0.42), 3.5)
+			m["dead"] = G.neon_mat(Color(0.25, 0.24, 0.22), Color(1.0, 0.8, 0.4), 0.1, 0.0, 1.0, 0.2, 0.3)
+			m["balloon"] = G.neon_mat(Color(0.55, 0.04, 0.05), Color(1.0, 0.1, 0.4), 0.2, 0.0, 1.0, 0.1, 0.25)
+		"house":
+			# floorboards, faded green damask paper, cracked plaster. high, it all comes alive
+			m["floor"] = G.neon_mat(Color(0.2, 0.13, 0.08), Color(1.0, 0.45, 0.15), 1.2, 0.0, 1.0, 0.8, 0.7)
+			m["wall"] = G.neon_mat(Color(0.17, 0.2, 0.15), Color(0.65, 0.2, 1.0), 1.4, 0.0, 1.0, 0.85, 0.95)
+			m["wall"].set_shader_parameter("blotch", 0.3)
+			m["ceil"] = G.neon_mat(Color(0.26, 0.25, 0.22), Color(0.2, 0.9, 1.0), 2.0, 0.0, 1.0, 0.9, 1.0)
+			m["door"] = G.neon_mat(Color(0.18, 0.1, 0.06), Color(1.0, 0.5, 0.15), 0.3, 0.0)
+			m["light"] = Color(1.0, 0.62, 0.3)
+			m["panel"] = G.neon_mat(Color(0.13, 0.075, 0.045), Color(1.0, 0.35, 0.1), 0.6, 0.0, 1.0, 0.6, 0.55)
+			m["sheet"] = G.neon_mat(Color(0.5, 0.48, 0.43), Color(0.75, 0.9, 1.0), 0.5, 0.0, 1.0, 0.85, 1.0)
+			m["sheet"].set_shader_parameter("blotch", 0.0)
+			m["velvet"] = G.neon_mat(Color(0.26, 0.04, 0.05), Color(1.0, 0.1, 0.4), 0.3, 0.0, 1.0, 0.6, 1.0)
+			m["cloth"] = G.neon_mat(Color(0.55, 0.52, 0.45), Color(1.0, 1.0, 0.6), 0.4, 0.0, 1.0, 0.8, 1.0)
+			m["cloth"].set_shader_parameter("blotch", 0.0)
+			m["stone"] = G.neon_mat(Color(0.28, 0.27, 0.25), Color(0.4, 0.5, 1.0), 2.0, 0.0, 1.0, 0.9, 0.95)
+			m["brass"] = G.neon_mat(Color(0.45, 0.33, 0.12), Color(1.0, 0.8, 0.2), 0.1, 0.0, 1.0, 0.5, 0.35, 0.8)
+			m["gilt"] = G.neon_mat(Color(0.42, 0.32, 0.12), Color(1.0, 0.75, 0.15), 0.2, 0.0, 1.0, 0.6, 0.45, 0.7)
+			m["iron"] = G.neon_mat(Color(0.12, 0.12, 0.12), Color(0.3, 0.6, 1.0), 0.2, 0.0, 1.0, 0.6, 0.6, 0.6)
+			m["piano"] = G.neon_mat(Color(0.03, 0.025, 0.025), Color(1.0, 0.2, 0.7), 0.3, 0.0, 1.0, 0.4, 0.25, 0.2)
+			m["china"] = G.neon_mat(Color(0.7, 0.68, 0.62), Color(0.4, 1.0, 1.0), 0.2, 0.0, 1.0, 0.5, 0.4)
+			m["dial"] = G.neon_mat(Color(0.66, 0.62, 0.52), Color(1.0, 1.0, 0.6), 0.2, 0.0, 1.0, 0.7, 0.6)
+			m["paper"] = G.neon_mat(Color(0.6, 0.56, 0.45), Color(1.0, 1.0, 0.5), 0.2, 0.0, 1.0, 0.6, 0.9)
+			m["skin"] = G.neon_mat(Color(0.4, 0.33, 0.27), Color(1.0, 0.5, 0.6), 0.2, 0.0, 1.0, 0.6, 0.9)
+			m["wax"] = G.neon_mat(Color(0.7, 0.66, 0.55), Color(1.0, 0.9, 0.6), 0.2, 0.0, 1.0, 0.5, 0.8)
+			m["flame"] = G.emat(Color(1.0, 0.65, 0.25), 6.0)
+			var mir := StandardMaterial3D.new()
+			mir.albedo_color = Color(0.18, 0.19, 0.2)
+			mir.metallic = 1.0
+			mir.roughness = 0.25
+			m["mirror"] = mir
+			var gl := StandardMaterial3D.new()
+			gl.albedo_color = Color(0.5, 0.55, 0.5, 0.3)
+			gl.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			gl.roughness = 0.05
+			m["glass"] = gl
+			var pane := StandardMaterial3D.new()   # night through old glass; the lightning sets it alight
+			pane.albedo_color = Color(0.02, 0.025, 0.04)
+			pane.emission_enabled = true
+			pane.emission = Color(0.35, 0.42, 0.6)
+			pane.emission_energy_multiplier = 0.25
+			pane.roughness = 0.1
+			m["pane"] = pane
+			var spines := [Color(0.3, 0.07, 0.05), Color(0.08, 0.14, 0.09), Color(0.24, 0.18, 0.1), Color(0.1, 0.1, 0.18)]
+			var glows := [Color(1.0, 0.2, 0.3), Color(0.2, 1.0, 0.5), Color(1.0, 0.7, 0.2), Color(0.4, 0.4, 1.0)]
+			for k in 4:
+				m["book%d" % k] = G.neon_mat(spines[k], glows[k], 0.3, 0.0, 1.0, 0.7, 0.9)
+		"club":
+			m["floor"] = G.neon_mat(Color(0.07, 0.065, 0.075), Color(1.0, 0.1, 0.7), 1.0, 0.0, 1.0, 0.4, 0.3)
+			m["wall"] = G.neon_mat(Color(0.05, 0.045, 0.06), Color(0.45, 0.2, 1.0), 1.5, 0.0, 1.0, 0.5, 0.9)
+			m["ceil"] = G.neon_mat(Color(0.02, 0.02, 0.025), Color(0.1, 0.9, 1.0), 2.0, 0.0, 1.0, 0.5, 0.9)
+			m["door"] = G.neon_mat(Color(0.08, 0.08, 0.09), Color(1.0, 0.15, 0.6), 0.3, 0.0, 1.0, 0.3, 0.5, 0.6)
+			m["light"] = Color(1.0, 0.3, 0.8)
+			m["truss"] = G.neon_mat(Color(0.55, 0.56, 0.6), Color(0.2, 0.9, 1.0), 0.1, 0.0, 1.0, 0.1, 0.3, 0.9)
+			m["speaker"] = G.neon_mat(Color(0.025, 0.025, 0.03), Color(0.6, 0.2, 1.0), 0.4, 0.0, 1.0, 0.3, 0.9)
+			m["cone"] = G.neon_mat(Color(0.06, 0.06, 0.065), Color(1.0, 0.2, 0.6), 0.1, 0.0, 1.0, 0.2, 0.7)
+			m["velvet"] = G.neon_mat(Color(0.28, 0.02, 0.07), Color(1.0, 0.1, 0.4), 0.3, 0.0, 1.0, 0.4, 1.0)
+			m["bartop"] = G.neon_mat(Color(0.06, 0.05, 0.05), Color(1.0, 0.6, 0.2), 0.2, 0.0, 1.0, 0.2, 0.12, 0.3)
+			m["chrome"] = G.neon_mat(Color(0.7, 0.7, 0.72), Color(1.0, 0.4, 0.85), 0.06, 0.0, 1.0, 0.1, 0.15, 1.0)
+			m["uv"] = G.emat(Color(0.45, 0.15, 1.0), 4.0)
+			m["led"] = ShaderMaterial.new()
+			m["led"].shader = preload("res://shaders/dancefloor.gdshader")
+			m["ledwall"] = ShaderMaterial.new()
+			m["ledwall"].shader = preload("res://shaders/ledwall.gdshader")
+			m["ball"] = ShaderMaterial.new()
+			m["ball"].shader = preload("res://shaders/mirrorball.gdshader")
+			beat_mats = [m["led"], m["ledwall"]]
 		"theater":
 			m["floor"] = G.neon_mat(Color(0.2, 0.04, 0.07), Color(1.0, 0.1, 0.7), 0.8, 0.0)
 			m["wall"] = G.neon_mat(Color(0.26, 0.03, 0.06), Color(0.6, 0.2, 1.0), 1.5, 0.0, 1.0, 0.7)
@@ -478,7 +581,7 @@ func _swirl_mat(real: Color, ragged: float, lift: float, rough: float) -> Shader
 
 
 ## Many copies of one mesh in one draw call.
-func _multi(mesh: Mesh, mat: Material, xforms: Array) -> MultiMeshInstance3D:
+func _multi(mesh: Mesh, mat: Material, xforms: Array, collide := false) -> MultiMeshInstance3D:
 	if xforms.is_empty():
 		return null
 	var mm := MultiMesh.new()
@@ -491,6 +594,8 @@ func _multi(mesh: Mesh, mat: Material, xforms: Array) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.material_override = mat
 	here.add_child(mi)
+	if collide:
+		_fit(mi)
 	return mi
 
 
@@ -545,10 +650,7 @@ func _cyl(r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, col
 	cm.rings = maxi(1, int(h / 1.0))
 	var mi := _mi(cm, pos, mat, parent)
 	if collide:
-		var sh := CylinderShape3D.new()
-		sh.radius = maxf(r_top, r_bot)
-		sh.height = h
-		_collider(mi, sh)
+		_fit(mi)
 	return mi
 
 
@@ -572,6 +674,7 @@ func _paint_mat() -> StandardMaterial3D:
 
 func _shroom_model(pos: Vector3, scl: float, parent: Node3D = null) -> Node3D:
 	var root := Node3D.new()
+	root.set_meta("shroom", true)   # (decor: tests tell it from the furniture it grows on)
 	root.position = pos
 	root.scale = Vector3.ONE * scl
 	root.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
@@ -607,7 +710,7 @@ func _build_geometry() -> void:
 		for r in a["rects"] + a["alcoves"]:
 			var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 			_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, -T * 0.5, 0), m["floor"])
-			if theme != "woods":   # open sky
+			if not theme in OPEN_SKY:
 				_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, a["h"] + T * 0.5, 0), m["ceil"])
 		_area_lights(i)
 	for w in plan.walls:
@@ -616,7 +719,7 @@ func _build_geometry() -> void:
 	for l in plan.lintels:
 		here = parts[l["area"]]
 		_slab(l, l["y0"], l["y1"])
-	if theme != "woods":
+	if not theme in OPEN_SKY:
 		_door_frames()
 	_signs()
 
@@ -643,8 +746,8 @@ func _door_frames() -> void:
 			var w := float(r.size.x if d.y != 0 else r.size.y)
 			var h: float = minf(hall["h"], plan.areas[i]["h"])
 			for s in [-1.0, 1.0]:
-				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"], false)
-			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"], false)
+				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"])
+			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"])
 
 
 ## The way on is marked, the way back isn't. A lit sign over every doorway you haven't been through
@@ -658,6 +761,19 @@ func _signs() -> void:
 		var d: Vector2i = link["in"]
 		var out := Vector3(d.x, 0, d.y)
 		var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5) - Vector3(d.x * r.size.x, 0, d.y * r.size.y) * 0.5
+		if theme == "carnival":
+			# no lintel to hang it from: the exit sign is on a post beside the way on
+			var sd := Vector3(absi(d.y), 0, absi(d.x)) * (r.size.x if d.y != 0 else r.size.y) * 0.5
+			var post := mid - out * 0.6 + sd * (1.0 if rng.randf() < 0.5 else -1.0) * 1.15
+			_cyl(0.06, 0.07, 2.6, post + Vector3(0, 1.3, 0), m["wood"], true, null, 6)
+			_sign(post + Vector3(0, 2.4, 0) - out * 0.08, -out, "", 1.0)
+			var sl := OmniLight3D.new()
+			sl.light_color = Color(1.0, 0.16, 0.1)
+			sl.light_energy = 1.4
+			sl.omni_range = 5.0
+			sl.position = post - out * 0.6 + Vector3(0, 2.3, 0)
+			here.add_child(sl)
+			continue
 		if theme == "woods":
 			# a lantern on a stake beside every trail on, none on the way back
 			var side := Vector3(absi(d.y), 0, absi(d.x)) * (r.size.x if d.y != 0 else r.size.y) * 0.5
@@ -671,7 +787,7 @@ func _signs() -> void:
 		l.omni_range = 5.5
 		l.position = mid - out * 0.9 + Vector3(0, y - 0.1, 0)
 		here.add_child(l)
-	if theme in ["basement", "woods"]:
+	if theme in ["basement", "woods", "carnival", "house"]:
 		return
 	# walk the route, and wherever no sign would be in view, hang one up ahead
 	var path: Array = plan.path
@@ -732,10 +848,10 @@ func _sign(at: Vector3, face: Vector3, arrow: String, s: float) -> void:
 	root.rotation.y = atan2(face.x, face.z)
 	root.scale = Vector3.ONE * s
 	here.add_child(root)
-	_box(Vector3(1.15, 0.36, 0.09), Vector3.ZERO, m["wood"] if theme == "basement" else m["metal"], false, root)
+	_box(Vector3(1.15, 0.36, 0.09), Vector3.ZERO, m["wood"] if theme in ["basement", "house"] else m["metal"], false, root)
 	var red := G.emat(Color(1.0, 0.16, 0.1), 2.2)
 	var label := Label3D.new()
-	label.text = "DOWN" if theme == "basement" else "EXIT"
+	label.text = "DOWN" if theme in ["basement", "house"] else "EXIT"
 	label.font_size = 96
 	label.pixel_size = 0.0031
 	label.outline_size = 0
@@ -760,6 +876,12 @@ func _area_lights(i: int) -> void:
 	if theme == "woods":
 		_woods_light(i)
 		return
+	if theme == "carnival":
+		_carnival_light(i)
+		return
+	if theme == "house":
+		_house_light(i)
+		return
 	if a["type"] == "hall":
 		# not every stretch gets a bulb
 		var dark := false
@@ -773,6 +895,8 @@ func _area_lights(i: int) -> void:
 	var n := clampi(roundi(r.get_area() / (70.0 if theme == "laundry" else 45.0 if a["type"] == "split" else 85.0)), 1, 5)
 	if a["type"] == "auditorium":
 		n = 2   # mostly lit by the screen
+	elif a["type"] == "dancefloor":
+		return  # lit by its own rig
 	var taken := []
 	for k in n:
 		var best = null
@@ -814,6 +938,13 @@ func _lamp(i: int, at: Vector3, energy: float, reach: float) -> void:
 			glow = _tube(at, h)
 			if rng.randf() < 0.3:
 				flicker_lights.append(l)
+		"club":
+			# pin spots set in the ceiling, each its own colour
+			var lt: String = plan.areas[i]["type"]
+			l.light_color = Color(1.0, 0.15, 0.2) if lt == "lounge" else Color(1.0, 0.6, 0.3) if lt == "bar" and rng.randf() < 0.6 else CLUB_COLS[rng.randi() % CLUB_COLS.size()]
+			energy *= 1.5
+			l.position = at + Vector3(0, h - 0.3, 0)
+			glow = [_cyl(0.09, 0.09, 0.03, Vector3(at.x, h - 0.015, at.z), G.emat(l.light_color, 5.0), false, null, 10)]
 		_:
 			# bulbs hang at head-and-a-bit height even when the ceiling is way up there
 			var y := minf(h - 0.5, 3.6 if theme == "basement" else 4.6)
@@ -894,19 +1025,17 @@ func _crate_pile(r: Rect2i) -> void:
 				var b := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)).scaled(Vector3.ONE * e)
 				xf.append(Transform3D(b, Vector3(x + 0.5, h + e * 0.5, y + 0.5)))
 				h += e
-			var sb := _collider(here, _shape_box(Vector3(1.0, h, 1.0)))
-			sb.position = Vector3(x + 0.5, h * 0.5, y + 0.5)
-	_multi(box, m["crate"], xf)
+	_multi(box, m["crate"], xf, true)
 
 
-## A long piece of furniture along the rect, local X running down its length.
+## A long piece of furniture along the rect, local X running down its length. (size is only a note
+## of how big it is: _fit the root once it's built.)
 func _long(r: Rect2i, size: Vector3) -> Node3D:
 	var root := Node3D.new()
 	root.position = Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
 	if r.size.y > r.size.x:
 		root.rotation.y = PI * 0.5
 	here.add_child(root)
-	_collider(root, _shape_box(size), Vector3(0, size.y * 0.5, 0))
 	return root
 
 
@@ -937,8 +1066,9 @@ func _shelf(r: Rect2i) -> void:
 				elif rng.randf() < 0.6:
 					cans.append(root.transform * Transform3D(Basis(), Vector3(x, y + 0.16, side * 0.26)))
 				x += 0.44
-	_multi(box, m["crate"], boxes)
-	_multi(can, _paint_mat(), cans)
+	_multi(box, m["crate"], boxes, true)
+	_multi(can, _paint_mat(), cans, true)
+	_fit(root)
 
 
 ## Concession counter. Low enough to shoot over, high enough to hide a rat.
@@ -952,6 +1082,7 @@ func _counter(r: Rect2i) -> void:
 		_box(Vector3(0.62, 0.16, 0.55), Vector3(x, 1.2, 0), m["metal"], false, root)
 		_box(Vector3(0.54, 0.5, 0.48), Vector3(x, 1.53, 0), G.neon_mat(Color(0.55, 0.45, 0.2), Color(1.0, 0.8, 0.2), 0.12, 0.0, 1.0, 0.8, 0.3), false, root)
 		_box(Vector3(0.66, 0.16, 0.58), Vector3(x, 1.86, 0), m["seat"], false, root)
+	_fit(root)
 
 
 ## A painted backdrop on a wooden frame.
@@ -974,6 +1105,7 @@ func _flat(r: Rect2i) -> void:
 		_box(Vector3(0.08, h, 0.06), Vector3(x, h * 0.5, 0.06), m["wood"], false, root)
 	for y in [0.06, h * 0.5, h - 0.06]:
 		_box(Vector3(l, 0.08, 0.05), Vector3(0, y, 0.07), m["wood"], false, root)
+	_fit(root)
 
 
 ## Two rows of machines back to back.
@@ -1150,16 +1282,15 @@ func _kit_put(parts: Dictionary, key: String, xf: Transform3D) -> void:
 func _kit_draw(parts: Dictionary) -> void:
 	for key in parts:
 		var km := _kit_mesh(key)
-		_multi(km[0], km[1], parts[key])
+		_multi(km[0], km[1], parts[key], true)
 
 
 func _heap(i: int, within) -> void:
 	var spot = _spot(i, 0.7, false, within)   # never on the way through: a heap in a hall plugs it
 	if spot == null:
 		return
-	_clothes(spot, rng.randf_range(0.8, 1.1), null)
+	_fit(_clothes(spot, rng.randf_range(0.8, 1.1), null))
 	_solid(spot, Vector2(0.5, 0.5))
-	_collider(here, _shape_box(Vector3(1.0, 0.5, 1.0)), spot + Vector3(0, 0.25, 0))   # solid, so bullets can't hide inside
 
 
 ## Machines along a wall, wherever they don't narrow the way through.
@@ -1212,11 +1343,6 @@ func _washer_row(i: int, group: Array, w: Dictionary, parts: Dictionary, stacked
 				running.append(p + b * Vector3(0, 0.44, 0.9))
 			elif rng.randf() < 0.05:
 				_out_of_order(p + b * Vector3(0, 0.64, 0.42), b)
-		var holder := Node3D.new()
-		holder.position = (group[0] + group[cnt - 1]) * 0.5 + Vector3(0, row * 0.98 + 0.49, 0)
-		holder.basis = b
-		here.add_child(holder)
-		_collider(holder, _shape_box(Vector3(cnt * WASH_W, 0.98, 0.8)))
 	_dryer_glow(running)
 	if i < 0:
 		return   # an island: the plan already knows
@@ -1237,11 +1363,6 @@ func _top_loader_row(i: int, group: Array, w: Dictionary, parts: Dictionary) -> 
 		_kit_put(parts, "knob", Transform3D(face, p + b * Vector3(0.22, 1.04, -0.18)))
 		_kit_put(parts, "slot", Transform3D(b, p + b * Vector3(-0.2, 1.04, -0.18)))
 		_kit_put(parts, "kick", Transform3D(b, p + b * Vector3(0, 0.05, 0.395)))
-	var holder := Node3D.new()
-	holder.position = (group[0] + group[-1]) * 0.5 + Vector3(0, 0.57, 0)
-	holder.basis = b
-	here.add_child(holder)
-	_collider(holder, _shape_box(Vector3(group.size() * WASH_W, 1.14, 0.8)))
 	if i < 0:
 		return
 	for p in group:
@@ -1342,7 +1463,7 @@ func _chairs(i: int, w: Dictionary) -> void:
 			_box(Vector3(0.03, 0.4, 0.03), Vector3(x + lx, 0.2, 0.0), m["metal"], false, root)
 		if rng.randf() < 0.15:
 			_clothes(Vector3(x, 0.47, 0.02), 0.4, root)
-	_collider(root, _shape_box(Vector3(n * 0.55, 0.9, 0.55)), Vector3(0, 0.45, 0))
+	_fit(root)
 
 
 ## A lit vending machine: soap, softener, snacks nobody buys. It lights its corner of the room.
@@ -1440,7 +1561,6 @@ func _folding_table(i: int) -> void:
 	for lx in [-1.2, 1.2]:
 		for lz in [-0.5, 0.5]:
 			_box(Vector3(0.06, 0.84, 0.06), Vector3(lx, 0.42, lz), m["chrome"], false, root)
-	_collider(root, _shape_box(Vector3(2.6, 0.94, 1.2)), Vector3(0, 0.47, 0))
 	_clothes(Vector3(-0.6, 0.93, 0), 0.6, root)
 	if rng.randf() < 0.6:
 		_clothes(Vector3(0.7, 0.93, 0.1), 0.45, root)
@@ -1448,6 +1568,7 @@ func _folding_table(i: int) -> void:
 	for k in rng.randi_range(0, 3):
 		var jug := G.neon_mat(Color.from_hsv(float([0.0, 0.08, 0.6, 0.35][rng.randi() % 4]), 0.75, 0.6), Color(1, 0.4, 0.8), 0.2, 0.0, 1.0, 0.2, 0.4)
 		_box(Vector3(0.14, 0.26, 0.1), Vector3(rng.randf_range(0.0, 1.1), 1.06, rng.randf_range(-0.45, 0.45)), jug, false, root).rotation.y = rng.randf() * TAU
+	_fit(root)
 
 
 ## A wheeled wire cart with a hanging rail, half full.
@@ -1477,7 +1598,7 @@ func _cart(i: int) -> void:
 		_clothes(Vector3(0, 0.45, 0), 0.5, root)
 	if rng.randf() < 0.5:
 		_hang_shirts(root, Vector3(0, 1.7, -0.25), 0.7, rng.randi_range(1, 3))
-	_collider(root, _shape_box(Vector3(0.82, 1.0, 0.58)), Vector3(0, 0.5, 0))
+	_fit(root)
 
 
 ## A rolling garment rack of things nobody came back for.
@@ -1495,7 +1616,7 @@ func _rack(i: int) -> void:
 		_box(Vector3(0.03, 0.03, 0.5), Vector3(x, 0.04, 0), m["chrome"], false, root)
 	_box(Vector3(1.6, 0.03, 0.03), Vector3(0, 1.68, 0), m["chrome"], false, root)
 	_hang_shirts(root, Vector3(0, 1.68, 0), 1.45, rng.randi_range(4, 8))
-	_collider(root, _shape_box(Vector3(1.66, 1.7, 0.5)), Vector3(0, 0.85, 0))
+	_fit(root)
 
 
 func _hang_shirts(root: Node3D, bar: Vector3, span: float, n: int) -> void:
@@ -1526,10 +1647,11 @@ func _mop_bucket(i: int) -> void:
 	_box(Vector3(0.5, 0.36, 0.38), spot + Vector3(0, 0.2, 0), yellow, true).rotation.y = rng.randf() * TAU
 	var stick := _cyl(0.015, 0.015, 1.4, spot + Vector3(0.05, 0.85, 0), m["wood"], false, null, 6)
 	stick.rotation = Vector3(0.25, 0, 0.15)
+	_fit(stick)
 
 
 ## A heap of somebody's laundry.
-func _clothes(pos: Vector3, scl: float, parent: Node3D) -> void:
+func _clothes(pos: Vector3, scl: float, parent: Node3D) -> Node3D:
 	var real := [Color(0.42, 0.38, 0.3), Color(0.35, 0.1, 0.09), Color(0.13, 0.19, 0.3), Color(0.5, 0.48, 0.43), Color(0.2, 0.22, 0.17)]
 	var neon := [Color(1.0, 0.8, 0.1), Color(1.0, 0.15, 0.5), Color(0.2, 0.6, 1.0), Color(0.7, 0.3, 1.0), Color(0.2, 1.0, 0.6)]
 	var root := Node3D.new()
@@ -1543,6 +1665,7 @@ func _clothes(pos: Vector3, scl: float, parent: Node3D) -> void:
 		var lump := _sphere(0.34, 0.68, Vector3(cos(a) * r, 0.22 - r * 0.45 + rng.randf_range(0.0, 0.06), sin(a) * r) * Vector3(1.4, 1.0, 1.4), G.neon_mat(real[k], neon[k], 0.15, 0.0, 1.0, 0.6, 1.0), root)
 		lump.scale = Vector3(rng.randf_range(0.8, 1.2), rng.randf_range(0.35, 0.6), rng.randf_range(0.6, 0.9))
 		lump.rotation = Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))
+	return root
 
 
 func _workbench(i: int) -> void:
@@ -1559,7 +1682,6 @@ func _workbench(i: int) -> void:
 	for lx in [-1.1, 1.1]:
 		for lz in [-0.42, 0.42]:
 			_box(Vector3(0.08, 0.9, 0.08), Vector3(lx, 0.45, lz), m["wood"], false, root)
-	_collider(root, _shape_box(Vector3(2.4, 1.0, 1.0)), Vector3(0, 0.5, 0))
 	for k in rng.randi_range(2, 5):
 		var cn := _cyl(0.06, 0.06, 0.24, Vector3(rng.randf_range(-1.0, 1.0), 1.12, rng.randf_range(-0.35, 0.35)), _paint_mat(), false, root, 10)
 		if rng.randf() < 0.3:
@@ -1571,12 +1693,94 @@ func _workbench(i: int) -> void:
 	for k in rng.randi_range(3, 8):
 		var b := _cyl(0.012, 0.012, 0.07, Vector3(rng.randf_range(-1.0, 1.0), 1.015, rng.randf_range(-0.4, 0.4)), brass, false, root, 6)
 		b.rotation = Vector3(0, rng.randf() * TAU, PI * 0.5)
+	_fit(root)
 
 
 func _shape_box(size: Vector3) -> BoxShape3D:
 	var sh := BoxShape3D.new()
 	sh.size = size
 	return sh
+
+
+## Collision that matches what you see: one shape per visible part of the prop, nothing more.
+## Tiny bits (LEDs, screws) and wires are left out. A part that moves (spinners, bobbers, ducks...)
+## gets its own body under it, so its collision goes where it goes. Call once the prop is built.
+func _fit(root: Node3D) -> void:
+	var moving := {}
+	for list in [spinners, sliders, bobbers, turners, swingers, gondolas, rockers, pendulums]:
+		for e in list:
+			moving[e[0]] = true
+	_fit_walk(root, root, Transform3D.IDENTITY, moving, [null])
+
+
+func _fit_walk(n: Node, anchor: Node3D, xf: Transform3D, moving: Dictionary, body: Array) -> void:
+	if n is CollisionObject3D:
+		return   # solid on its own already
+	if n is MeshInstance3D and not n.get_children().any(func(c): return c is CollisionObject3D):
+		_fit_mesh(n.mesh, xf, anchor, body)
+	elif n is MultiMeshInstance3D and n.multimesh != null:
+		var mm: MultiMesh = n.multimesh
+		for k in mm.instance_count:
+			_fit_mesh(mm.mesh, xf * mm.get_instance_transform(k), anchor, body)
+	for c in n.get_children():
+		if not c is Node3D:
+			continue
+		if moving.has(c):
+			_fit_walk(c, c, Transform3D.IDENTITY, moving, [null])
+		else:
+			_fit_walk(c, anchor, xf * c.transform, moving, body)
+
+
+func _fit_mesh(mesh: Mesh, xf: Transform3D, anchor: Node3D, body: Array) -> void:
+	if mesh == null or mesh is QuadMesh or mesh is PlaneMesh:
+		return
+	var b := xf.basis
+	var sc := Vector3(b.x.length(), b.y.length(), b.z.length())
+	var ext := mesh.get_aabb().size * sc
+	var e := [ext.x, ext.y, ext.z]
+	e.sort()
+	if e[2] < 0.12 or e[1] < 0.015:
+		return   # a speck or a wire
+	if body[0] == null:
+		var sb := StaticBody3D.new()
+		sb.collision_layer = 1
+		sb.collision_mask = 0
+		anchor.add_child(sb)
+		body[0] = sb
+	var cs := CollisionShape3D.new()
+	var nx := b.x / sc.x
+	var ny := b.y / sc.y
+	var nz := b.z / sc.z
+	var square := absf(nx.dot(ny)) < 0.001 and absf(nx.dot(nz)) < 0.001 and absf(ny.dot(nz)) < 0.001 and b.determinant() > 0.0
+	var rb := Transform3D(Basis(nx, ny, nz), xf.origin)
+	var cm := mesh as CylinderMesh
+	var sm := mesh as SphereMesh
+	if square and mesh is BoxMesh:
+		cs.shape = _shape_box((mesh as BoxMesh).size * sc)
+		cs.transform = rb
+	elif square and cm != null and is_equal_approx(cm.top_radius, cm.bottom_radius) and is_equal_approx(sc.x, sc.z):
+		cs.shape = _cyl_shape(cm.top_radius * sc.x, cm.height * sc.y)
+		cs.transform = rb
+	elif square and sm != null and not sm.is_hemisphere and is_equal_approx(sm.height, sm.radius * 2.0) \
+			and is_equal_approx(sc.x, sc.y) and is_equal_approx(sc.x, sc.z):
+		var sp := SphereShape3D.new()
+		sp.radius = sm.radius * sc.x
+		cs.shape = sp
+		cs.transform = rb
+	else:
+		# anything else (cones, squashed lumps, tilted and stretched parts): the hull of its own vertices
+		var seen := {}
+		var pts := PackedVector3Array()
+		for v in mesh.get_faces():
+			var w: Vector3 = xf * v
+			var key := w.snapped(Vector3.ONE * 0.002)
+			if not seen.has(key):
+				seen[key] = true
+				pts.append(w)
+		var cv := ConvexPolygonShape3D.new()
+		cv.points = pts
+		cs.shape = cv
+	body[0].add_child(cs)
 
 
 func _decor_theater(i: int) -> void:
@@ -1600,7 +1804,7 @@ func _decor_theater(i: int) -> void:
 			if rng.randf() < 0.3:
 				var n := int(minf(w["len"], 5.0) / 0.3)
 				for k in n:
-					_cyl(0.13, 0.16, h, w["mid"] + w["along"] * (k - (n - 1) * 0.5) * 0.3 + w["n"] * 0.03 + Vector3(0, h * 0.5, 0), m["seat"], false, null, 8)
+					_cyl(0.13, 0.16, h, w["mid"] + w["along"] * (k - (n - 1) * 0.5) * 0.3 + w["n"] * 0.03 + Vector3(0, h * 0.5, 0), m["seat"], true, null, 8)
 	if not plan.is_link(i):
 		var pop := StandardMaterial3D.new()
 		pop.albedo_color = Color(0.95, 0.85, 0.5)
@@ -1662,17 +1866,12 @@ func _auditorium(i: int) -> void:
 				row.append(p)
 				continue
 			if row.size() >= 2:
-				var holder := Node3D.new()
-				holder.position = (row[0] + row[-1]) * 0.5
-				holder.basis = b
-				here.add_child(holder)
-				_collider(holder, _shape_box(Vector3(row.size() * 0.8, 1.15, 0.8)), Vector3(0, 0.57, 0))
 				for s in row:
 					var v := 1 if rng.randf() < 0.15 else 0
 					seats[v].append(Transform3D(b, s + Vector3(0, 0.25, 0)))
 					backs[v].append(Transform3D(b, s + b * Vector3(0, 0.8, 0.3)))
 					if rng.randf() < 0.1:
-						_shroom_model(s + Vector3(0, 0.48, 0), rng.randf_range(0.6, 1.1))
+						_fit(_shroom_model(s + Vector3(0, 0.48, 0), rng.randf_range(0.6, 1.1)))
 				for s in row:
 					_reserve(i, _rect_at(s, 0.38))
 					_solid(s, Vector2(0.4, 0.4))
@@ -1683,8 +1882,8 @@ func _auditorium(i: int) -> void:
 	var bb := BoxMesh.new()
 	bb.size = Vector3(0.75, 0.85, 0.14)
 	for v in 2:
-		_multi(sb, m["seat_trip"] if v == 1 else m["seat"], seats[v])
-		_multi(bb, m["seat_trip"] if v == 1 else m["seat"], backs[v])
+		_multi(sb, m["seat_trip"] if v == 1 else m["seat"], seats[v], true)
+		_multi(bb, m["seat_trip"] if v == 1 else m["seat"], backs[v], true)
 
 
 func _floor_at(i: int, p: Vector3) -> bool:
@@ -1719,10 +1918,10 @@ func _intrusion(i: int) -> void:
 			row.position = spot
 			row.rotation.y = rng.randf() * TAU
 			here.add_child(row)
-			_collider(row, _shape_box(Vector3(0.8, 1.15, 0.8)), Vector3(0, 0.57, 0))
 			_box(Vector3(0.75, 0.45, 0.7), Vector3(0, 0.25, 0), m["seat_trip"], false, row)
 			_box(Vector3(0.75, 0.85, 0.14), Vector3(0, 0.8, 0.3), m["seat_trip"], false, row)
 			_shroom_model(Vector3(0, 0.48, 0), 1.2, row)
+			_fit(row)
 		1:
 			var tv := Node3D.new()
 			tv.position = spot
@@ -1749,7 +1948,7 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	var frame: Material = m["door"]
 	for sx in [-1.0, 1.0]:
 		_box(Vector3(0.14, 2.3, 0.18), Vector3(sx * 0.62, 1.15, 0), frame, true, root)
-	_box(Vector3(1.38, 0.14, 0.18), Vector3(0, 2.37, 0), frame, false, root)
+	_box(Vector3(1.38, 0.14, 0.18), Vector3(0, 2.37, 0), frame, true, root)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.0, 0.0, 0.0)
 	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1762,8 +1961,8 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	hinge.position = Vector3(-0.55, 0, 0.05)
 	hinge.rotation.y = -1.9
 	root.add_child(hinge)
-	var plain: bool = theme in ["basement", "cellar", "woods"]
-	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if plain else m["metal"], false, hinge)
+	var plain: bool = theme in ["basement", "cellar", "woods", "carnival", "house"]
+	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if plain else m["metal"], true, hinge)
 	var label := Label3D.new()
 	label.font_size = 96
 	label.pixel_size = 0.004
@@ -1802,6 +2001,7 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 ## somewhere. High, it turns into the mushroom grove from the boss picture: trunks glow violet and
 ## cyan, the brush lights up green, and the creek runs with paint.
 var wx := {}   # batches for the area being dressed: key -> [mesh, material, transforms, shadow]
+var bush_body := [null]   # the body the lumps of the bush being built go into
 
 
 func _wpush(key: String, xf: Transform3D, shadow := true) -> void:
@@ -1876,7 +2076,7 @@ func _fern_mesh() -> ArrayMesh:
 func _moon() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.72, 0.95)
-	moon.light_energy = 2.2
+	moon.light_energy = 2.2 if theme == "woods" else 0.7   # cloud over the carnival
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 40.0
 	moon.rotation = Vector3(deg_to_rad(-68.0), deg_to_rad(rng.randf_range(0.0, 360.0)), 0)
@@ -1891,14 +2091,18 @@ func _wtrunk(p: Vector3, r: float, hgt: float, collide := false) -> void:
 	# flared roots
 	_wpush(key, Transform3D(b * Basis.from_scale(Vector3(r * 1.7, 0.9, r * 1.7)), p + Vector3(0, 0.3, 0)))
 	if collide:
-		var sh := CylinderShape3D.new()
-		sh.radius = r * 1.05
-		sh.height = 4.0
-		_collider(here, sh, p + Vector3(0, 2.0, 0))
+		var sb := StaticBody3D.new()
+		sb.collision_layer = 1
+		sb.collision_mask = 0
+		here.add_child(sb)
+		var body := [sb]
+		for k in 2:
+			var xf: Transform3D = wx[key][2][-1 - k]
+			_fit_mesh(kit["bark"], xf, here, body)
 
 
 ## A clump of brush: s wide, hgt tall.
-func _wbush(p: Vector3, s: float, hgt: float, shadow := true) -> void:
+func _wbush(p: Vector3, s: float, hgt: float, shadow := true, collide := false) -> void:
 	# a few lumps, not one ball, so it reads as leaves and not a boulder
 	var key := "leaf%d" % (rng.randi() % 2)
 	for k in 4:
@@ -1906,7 +2110,10 @@ func _wbush(p: Vector3, s: float, hgt: float, shadow := true) -> void:
 		var off := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6)) * s if k > 0 else Vector3.ZERO
 		var hh := hgt * (e if k > 0 else 0.85)
 		var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4)))
-		_wpush(key, Transform3D(b * Basis.from_scale(Vector3(s * 1.5 * e, hh * 1.1, s * 1.3 * e)), p + off + Vector3(0, hh * 0.42 + (hgt - hh) * 0.6, 0)), shadow)
+		var xf := Transform3D(b * Basis.from_scale(Vector3(s * 1.5 * e, hh * 1.1, s * 1.3 * e)), p + off + Vector3(0, hh * 0.42 + (hgt - hh) * 0.6, 0))
+		_wpush(key, xf, shadow)
+		if collide:
+			_fit_mesh(kit["leaf"], xf, here, bush_body)
 
 
 func _wfern(p: Vector3, s: float) -> void:
@@ -1962,8 +2169,8 @@ func _decor_woods(i: int) -> void:
 				# taller than you, so you can't see what's behind it
 				for x in range(r.position.x, r.end.x):
 					for y in range(r.position.y, r.end.y):
-						_wbush(Vector3(x + 0.5, 0, y + 0.5), rng.randf_range(0.75, 1.0), rng.randf_range(1.8, 2.4))
-				_collider(here, _shape_box(Vector3(r.size.x - 0.2, 2.0, r.size.y - 0.2)), c + Vector3(0, 1.0, 0))
+						_wbush(Vector3(x + 0.5, 0, y + 0.5), rng.randf_range(0.75, 1.0), rng.randf_range(1.8, 2.4), true, true)
+				bush_body = [null]
 			"log":
 				_log(r)
 			"giant":
@@ -2016,6 +2223,7 @@ func _log(r: Rect2i) -> void:
 		st.rotation = Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.6, 0.6))
 	for k in rng.randi_range(0, 4):
 		_shroom_model(Vector3(rng.randf_range(-0.45, 0.45) * l, rad * 1.65, rng.randf_range(-0.1, 0.1)), rng.randf_range(0.3, 0.6), root)
+	_fit(root)
 
 
 ## Black water sober, a river of paint high.
@@ -2068,15 +2276,16 @@ func _woods_light(i: int) -> void:
 
 func _campfire(i: int, p: Vector3) -> void:
 	_solid(p, Vector2(0.7, 0.7))
-	_collider(here, _shape_box(Vector3(1.2, 0.4, 1.2)), p + Vector3(0, 0.2, 0))
+	var fire := Node3D.new()
+	here.add_child(fire)
 	for k in 9:
 		var an := k * TAU / 9.0
 		var e := rng.randf_range(0.18, 0.26)
-		_box(Vector3(e * 1.3, e, e), p + Vector3(sin(an), 0, cos(an)) * 0.62 + Vector3(0, e * 0.4, 0), m["rock"], false).rotation.y = an + rng.randf_range(-0.3, 0.3)
+		_box(Vector3(e * 1.3, e, e), p + Vector3(sin(an), 0, cos(an)) * 0.62 + Vector3(0, e * 0.4, 0), m["rock"], false, fire).rotation.y = an + rng.randf_range(-0.3, 0.3)
 	for k in 4:
-		var st := _cyl(0.06, 0.07, 0.9, p + Vector3(0, 0.18, 0), m["log"], false, null, 6)
+		var st := _cyl(0.06, 0.07, 0.9, p + Vector3(0, 0.18, 0), m["log"], false, fire, 6)
 		st.rotation = Vector3(0, k * PI * 0.5 + 0.3, 1.25)
-	_sphere(0.32, 0.18, p + Vector3(0, 0.05, 0), G.emat(Color(1.0, 0.35, 0.08), 3.0))
+	_sphere(0.32, 0.18, p + Vector3(0, 0.05, 0), G.emat(Color(1.0, 0.35, 0.08), 3.0), fire)
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.55, 0.22)
 	l.light_energy = 3.2
@@ -2091,13 +2300,15 @@ func _campfire(i: int, p: Vector3) -> void:
 		var an := rng.randf() * TAU
 		var sp := p + Vector3(sin(an), 0, cos(an)) * 1.9
 		if _fits(i, sp, 0.6):
-			var lg := _cyl(0.22, 0.24, 1.6, sp + Vector3(0, 0.22, 0), m["log"], false, null, 8)
+			var lg := _cyl(0.22, 0.24, 1.6, sp + Vector3(0, 0.22, 0), m["log"], false, fire, 8)
 			lg.rotation = Vector3(0, an, PI * 0.5)
+			_solid(sp, Vector2(0.6, 0.6))
+	_fit(fire)
 
 
 ## An old hurricane lantern hanging off a shepherd's hook.
 func _lantern_post(p: Vector3) -> void:
-	_cyl(0.025, 0.03, 2.3, p + Vector3(0, 1.15, 0), m["metal"])
+	_cyl(0.025, 0.03, 2.3, p + Vector3(0, 1.15, 0), m["metal"], true)
 	var arm := _cyl(0.02, 0.02, 0.45, p + Vector3(0.2, 2.28, 0), m["metal"])
 	arm.rotation.z = PI * 0.5
 	var at := p + Vector3(0.42, 1.98, 0)
@@ -2116,9 +2327,9 @@ func _lantern_post(p: Vector3) -> void:
 
 ## A short stake with a lantern on it, marking the trail on.
 func _stake_lantern(p: Vector3) -> void:
-	_cyl(0.035, 0.04, 1.15, p + Vector3(0, 0.57, 0), m["wood"])
+	_cyl(0.035, 0.04, 1.15, p + Vector3(0, 0.57, 0), m["wood"], true)
 	var at := p + Vector3(0, 1.28, 0)
-	_cyl(0.06, 0.075, 0.18, at, G.emat(Color(1.0, 0.7, 0.35), 3.0))
+	_cyl(0.06, 0.075, 0.18, at, G.emat(Color(1.0, 0.7, 0.35), 3.0), true)
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.68, 0.38)
 	l.light_energy = 1.3
@@ -2131,9 +2342,23 @@ func _stake_lantern(p: Vector3) -> void:
 
 # ---------------------------------------------------------------- contents
 
-const MOTH_CHANCE := {"basement": 0.15, "laundry": 0.45, "theater": 0.25, "woods": 0.4}
+const MOTH_CHANCE := {"house": 0.35, "carnival": 0.3, "basement": 0.15, "laundry": 0.45, "club": 0.35, "theater": 0.25, "woods": 0.4}
+
+## How busy each area is, x0.5 to x2 its usual count: a random walk along the floor that
+## drifts rather than jumps, so busy and quiet stretches come and go without any set pattern.
+var heat: Array = []
+
+
+func _roll_heat() -> void:
+	heat.clear()
+	var h := rng.randf_range(-0.6, 0.6)
+	for i in plan.areas.size():
+		h = clampf(h * 0.6 + rng.randf_range(-0.75, 0.75), -1.0, 1.0)
+		heat.append(pow(2.0, h))
+
 
 func _spawn_contents() -> void:
+	_roll_heat()
 	for i in range(1, plan.areas.size() - 1):
 		var a: Dictionary = plan.areas[i]
 		if a["type"] == "door":
@@ -2189,15 +2414,16 @@ func _bear_traps(i: int) -> void:
 func _hall_enemies(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	var left := 1 if floor_num < 5 else 2
+	var hk: float = heat[i]
 	for r in a["alcoves"]:
-		if left > 0 and rng.randf() < 0.6:
+		if left > 0 and rng.randf() < minf(0.95, 0.6 * hk):
 			var p = _spot(i, 0.45, true, r)
 			if p != null:
 				G.main.spawn_enemy(Enemy.Kind.RAT, p)
 				left -= 1
 	var rs: Array = a["rects"]
 	for k in range(1, rs.size()):
-		if left <= 0 or rng.randf() > 0.45:
+		if left <= 0 or rng.randf() > minf(0.9, 0.45 * hk):
 			continue
 		var before := Vector3(rs[k - 1].position.x + rs[k - 1].size.x * 0.5, 0, rs[k - 1].position.y + rs[k - 1].size.y * 0.5)
 		var p = _hidden(i, before, rs[k])
@@ -2215,14 +2441,20 @@ func _room_enemies(i: int) -> void:
 	var area := 0
 	for q in a["rects"] + a["alcoves"]:
 		area += q.get_area()
-	var left := clampi(roundi(area / 88.0 * (0.95 + 0.04 * floor_num) + rng.randf_range(-0.5, 0.8)), 1, 8)
+	var usual := area / 88.0 * (0.95 + 0.04 * floor_num) + rng.randf_range(-0.5, 0.8)
+	var left := clampi(roundi(usual * heat[i]), 1, 12)   # never an empty room
 	if area > 100 and rng.randf() < MOTH_CHANCE[theme]:
-		var mp = _hidden(i, door, null)
+		var mp = _lair(i, door, null)
 		if mp != null:
 			# a little swarm of two or three, roosting together
 			for k in rng.randi_range(2, 3):
 				G.main.spawn_enemy(Enemy.Kind.MOTH, mp + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
 			left -= 2
+			if left > 0 and rng.randf() < 0.3:   # and a rat that keeps them company
+				var rp = _beside(i, mp, 1.5, 3.0)
+				if rp != null:
+					G.main.spawn_enemy(Enemy.Kind.RAT, rp)
+					left -= 1
 	left -= _woods_animals(i, door)
 	if i > 2 and theme != "woods" and rng.randf() < 0.12:
 		var rp = _hidden(i, door, null)   # the odd raccoon indoors too
@@ -2238,12 +2470,17 @@ func _room_enemies(i: int) -> void:
 		var within = null
 		if not a["alcoves"].is_empty() and rng.randf() < 0.45:
 			within = a["alcoves"][rng.randi() % a["alcoves"].size()]
-		var lair = _hidden(i, door, within)
+		var lair = _lair(i, door, within)
 		var pack := mini(left, rng.randi_range(1, 2 if floor_num < 3 else 3))
 		left -= pack
 		if lair == null:
 			continue
 		G.main.spawn_enemy(Enemy.Kind.RAT, lair)
+		if left > 0 and rng.randf() < 0.25:   # a shroom covering the pack from a few metres off
+			var sp = _beside(i, lair, 3.0, 5.0)
+			if sp != null:
+				G.main.spawn_enemy(Enemy.Kind.SHROOM, sp)
+				left -= 1
 		for k in pack - 1:
 			for tries in 12:
 				var p: Vector3 = lair + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
@@ -2274,10 +2511,42 @@ func _woods_animals(i: int, door: Vector3) -> int:
 		if best != null:
 			G.main.spawn_enemy(Enemy.Kind.DEER, best)
 			n += 1
+	if plan.areas[i]["type"] in ["clearing", "grove", "fungal", "creek", "thicket"] and rng.randf() < 0.3:
+		var mp = _hidden(i, door, null)
+		if mp != null:
+			G.main.spawn_enemy(Enemy.Kind.MARMOSET, mp)
+			n += 1
 	return n
 
 
 ## A spot you can't see from `eye`: beside the doorway, behind a wall, past the corner.
+## Where a group waits: mostly out of sight of the door you come in by, but now and then
+## right beside it (you walk into them), or just out in the open.
+func _lair(i: int, door: Vector3, within):
+	var r := rng.randf()
+	if r < 0.18:
+		var p = _beside(i, door, 2.5, 5.0)
+		if p != null:
+			return p
+	elif r < 0.33:
+		var p = _spot(i, 0.62, true, within)
+		if p != null:
+			return p
+	return _hidden(i, door, within)
+
+
+## A free spot in area i between near and far metres from `at`, or null.
+func _beside(i: int, at: Vector3, near: float, far: float):
+	for k in 24:
+		var a := rng.randf() * TAU
+		var p := at + Vector3(cos(a), 0, sin(a)) * rng.randf_range(near, far)
+		p.y = 0.0
+		if _fits(i, p, 0.62, true):
+			_reserve(i, _rect_at(p, 0.6))
+			return p
+	return null
+
+
 func _hidden(i: int, eye: Vector3, within):
 	var best = null
 	var bs := -1.0
@@ -2293,3 +2562,1931 @@ func _hidden(i: int, eye: Vector3, within):
 	if best != null:
 		_reserve(i, _rect_at(best, 0.6))
 	return best
+
+
+# ---------------------------------------------------------------- the club
+
+const BEAM := preload("res://shaders/beam.gdshader")
+const OPEN_SKY := ["woods", "carnival"]
+const CLUB_COLS := [Color(1.0, 0.1, 0.6), Color(0.15, 0.4, 1.0), Color(0.6, 0.15, 1.0), Color(0.1, 1.0, 0.8), Color(1.0, 0.45, 0.1)]
+const NEON_WORDS := ["NOT AGAIN", "LAST CALL", "NO RE-ENTRY", "DRINK WATER", "OPEN", "VIP", "HYDRATE", "EXIT?"]
+var beat_mats: Array = []   # shaders that keep time with the music
+var movers: Array = []      # [pivot, phase, colour offset, beam material, spot, base energy]
+var spinners: Array = []    # [node, radians per second]
+var lasers: Array = []      # [pivot, [beam nodes], phase]
+var floor_glows: Array = [] # [light, colour offset]
+var dots_tex: ImageTexture
+
+
+## A club at 3 a.m. Sober it is a real one: black walls, haze, and the only light is the rig,
+## coloured and moving. The dance floor and the LED wall keep time with the music.
+func _decor_club(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	for w in _walls_of(i, 1.0):
+		if rng.randf() < (0.8 if plan.is_link(i) else 0.5):
+			_uv_strip(w)
+	for q in plan.islands:
+		if q["area"] == i:
+			if q["kind"] == "bar":
+				_bar_counter(i, q["rect"])
+			elif q["kind"] == "booth":
+				_booth(q["rect"])
+	match a["type"]:
+		"dancefloor":
+			_dancefloor(i)
+		"bar":
+			var ws := _walls_of(i, 3.5)
+			ws.shuffle()
+			for k in mini(2, ws.size()):
+				_backbar(i, ws[k])
+		"lounge":
+			pass
+	if not plan.is_link(i) and a["type"] != "start":
+		var word: String = NEON_WORDS[rng.randi() % NEON_WORDS.size()]
+		var ws := _walls_of(i, word.length() * 0.36 + 1.0)   # room for the whole word
+		if not ws.is_empty() and rng.randf() < 0.7:
+			_neon_word(ws[rng.randi() % ws.size()], word)
+		_floor_trash(i)
+	if rng.randf() < 0.3:
+		_shroom_model(_wall_hug(i, 0.4), rng.randf_range(0.5, 1.0))
+
+
+## A purple LED strip where the wall meets the floor.
+func _uv_strip(w: Dictionary) -> void:
+	var b := _box(Vector3(w["len"] - 0.2, 0.03, 0.03), w["mid"] + w["n"] * 0.03 + Vector3(0, 0.05, 0), m["uv"], false)
+	b.rotation.y = atan2(w["n"].x, w["n"].z)
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _dancefloor(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var h: float = a["h"]
+	var r: Rect2i = a["main"]
+	var c := area_center(i)
+	# the floor, lit from under
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(r.size.x - 2, r.size.y - 2)
+	var lf := _mi(pm, Vector3(c.x, 0.012, c.z), m["led"])
+	lf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m["led"].set_shader_parameter("centre", Vector2(c.x, c.z))
+	for k in 2:   # it lights the room a little, in whatever colour it's playing
+		var gl := OmniLight3D.new()
+		gl.position = c + Vector3((k - 0.5) * r.size.x * 0.4, 0.4, 0)
+		gl.omni_range = maxf(r.size.x, r.size.y) * 0.6
+		gl.light_energy = 0.9
+		here.add_child(gl)
+		floor_glows.append([gl, k * 2])
+	# the stage goes against the far wall
+	var d: Vector2i = a["in"]
+	var ws := _walls_of(i, 6.0)
+	ws.sort_custom(func(x, y): return x["n"].dot(-Vector3(d.x, 0, d.y)) * 10.0 + x["len"] > y["n"].dot(-Vector3(d.x, 0, d.y)) * 10.0 + y["len"])
+	var n := -Vector3(d.x, 0, d.y)
+	var along := Vector3(absf(n.z), 0, absf(n.x))
+	if not ws.is_empty():
+		n = ws[0]["n"]
+		along = ws[0]["along"]
+		_stage(i, ws[0])
+	var depth := float(r.size.x if absf(n.x) > 0.5 else r.size.y)
+	var width := float(r.size.y if absf(n.x) > 0.5 else r.size.x)
+	var back := c - n * depth * 0.5
+	# two trusses across the room, three moving heads on each
+	for f in [0.35, 0.7]:
+		var mid: Vector3 = back + n * depth * f
+		mid.y = h - 0.7
+		_truss(mid, along, width - 1.5)
+		for k in 3:
+			_mover(mid + along * (k - 1) * width * 0.3 + Vector3(0, -0.2, 0), h - 0.9)
+	# the mirror ball, on a chain from the ceiling
+	var bp := c + Vector3(0, h - 1.9, 0)
+	_cyl(0.008, 0.008, 1.4, bp + Vector3(0, 1.15, 0), m["truss"], false, null, 4)
+	var ball := _sphere(0.42, 0.84, bp, m["ball"])
+	(ball.mesh as SphereMesh).radial_segments = 32
+	(ball.mesh as SphereMesh).rings = 16
+	spinners.append([ball, 0.5])
+	var dots := OmniLight3D.new()
+	dots.position = bp
+	dots.light_projector = _dots_texture()
+	dots.shadow_enabled = true
+	dots.light_energy = 14.0
+	dots.omni_range = maxf(width, depth) * 0.75
+	dots.omni_attenuation = 0.4
+	dots.light_color = Color(1.0, 0.95, 0.9)
+	here.add_child(dots)
+	spinners.append([dots, 0.5])
+	var pin := SpotLight3D.new()   # the pin spot that makes it sparkle
+	pin.position = bp + Vector3(0.5, 2.0, 0.5)
+	pin.look_at_from_position(pin.position, bp)
+	pin.spot_angle = 6.0
+	pin.light_energy = 12.0
+	pin.spot_range = 4.0
+	here.add_child(pin)
+
+
+## Specks of light all over: what a mirror ball throws.
+func _dots_texture() -> ImageTexture:
+	if dots_tex != null:
+		return dots_tex
+	var img := Image.create(512, 256, false, Image.FORMAT_RGBA8)
+	img.fill(Color.BLACK)
+	for k in 700:
+		var p := Vector2i(rng.randi() % 512, 32 + rng.randi() % 224)
+		var rad := rng.randi_range(1, 2)
+		for x in range(-rad, rad + 1):
+			for y in range(-rad, rad + 1):
+				if x * x + y * y <= rad * rad:
+					img.set_pixel((p.x + x + 512) % 512, clampi(p.y + y, 0, 255), Color.WHITE)
+	dots_tex = ImageTexture.create_from_image(img)
+	return dots_tex
+
+
+## A square truss: four rails with rungs.
+func _truss(mid: Vector3, along: Vector3, span: float) -> void:
+	var b := Basis(Vector3.UP, atan2(along.x, along.z))
+	var rods := []
+	for ox in [-0.15, 0.15]:
+		for oy in [-0.15, 0.15]:
+			rods.append(Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3(1, span, 1)), mid + b * Vector3(ox, oy, 0)))
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.025
+	cm.bottom_radius = 0.025
+	cm.height = 1.0
+	cm.radial_segments = 6
+	_multi(cm, m["truss"], rods)
+	var rungs := []
+	var n := int(span / 0.5)
+	for k in n:
+		var z := (k - (n - 1) * 0.5) * 0.5
+		for side in [-0.15, 0.15]:
+			rungs.append(Transform3D(b.scaled(Vector3(0.3, 0.012, 0.012)), mid + b * Vector3(side * 0, side, z)))
+			rungs.append(Transform3D(b * Basis(Vector3.FORWARD, PI * 0.5).scaled(Vector3(0.3, 0.012, 0.012)), mid + b * Vector3(side, 0, z)))
+	var bx := BoxMesh.new()
+	_multi(bx, m["truss"], rungs)
+	for s in [-1.0, 1.0]:   # chains up to the ceiling
+		_cyl(0.01, 0.01, 0.7, mid + along * s * span * 0.45 + Vector3(0, 0.5, 0), m["truss"], false, null, 4)
+
+
+## A moving head: a housing on the truss, a narrow spot and the shaft it cuts through the haze.
+func _mover(at: Vector3, reach: float) -> void:
+	_box(Vector3(0.3, 0.25, 0.3), at, m["speaker"], false)
+	var pivot := Node3D.new()
+	pivot.position = at + Vector3(0, -0.2, 0)
+	here.add_child(pivot)
+	_sphere(0.16, 0.32, Vector3.ZERO, m["speaker"], pivot)
+	var len := reach * 1.35
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.07
+	cm.bottom_radius = len * 0.1
+	cm.height = len
+	cm.radial_segments = 16
+	cm.cap_top = false
+	cm.cap_bottom = false
+	var bm := ShaderMaterial.new()
+	bm.shader = BEAM
+	var beam := _mi(cm, Vector3(0, -len * 0.5 - 0.1, 0), bm, pivot)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var lens := _cyl(0.1, 0.1, 0.02, Vector3(0, -0.15, 0), G.emat(Color.WHITE, 6.0), false, pivot, 12)
+	var sp := SpotLight3D.new()
+	sp.rotation.x = -PI * 0.5
+	sp.spot_angle = 11.0
+	sp.spot_range = len + 2.0
+	sp.light_energy = 9.0
+	pivot.add_child(sp)
+	movers.append([pivot, rng.randf() * TAU, rng.randi() % CLUB_COLS.size(), bm, sp, 9.0, lens])
+
+
+## The DJ's stage: a riser against the wall, the booth on it, the LED wall behind, stacks either side,
+## and the lasers.
+func _stage(i: int, w: Dictionary) -> void:
+	var n: Vector3 = w["n"]
+	var along: Vector3 = w["along"]
+	var h: float = plan.areas[i]["h"]
+	var b := Basis(Vector3.UP, atan2(n.x, n.z))   # local +Z points out into the room
+	var span := minf(w["len"] - 1.0, 9.0)
+	# the riser, only if it doesn't get in the way of the route
+	var dep := 0.0
+	for try_dep in [3.0, 2.0]:
+		var ok := true
+		for k in range(-int(span * 0.5), int(span * 0.5) + 1):
+			for dd in range(0, int(try_dep)):
+				if not _fits(i, w["mid"] + n * (dd + 0.5) + along * k, 0.45):
+					ok = false
+		if ok:
+			dep = try_dep
+			break
+	var root := Node3D.new()
+	root.position = w["mid"]
+	root.basis = b
+	here.add_child(root)
+	var wall_h := minf(h - 1.8, 4.2)
+	var scr := QuadMesh.new()
+	scr.size = Vector2(span, wall_h)
+	_mi(scr, Vector3(0, 0.6 + wall_h * 0.5 + 0.3, 0.04), m["ledwall"], root)
+	if dep <= 0.0:
+		return
+	_reserve(i, Rect2(minf(w["mid"].x, (w["mid"] + n * dep).x) - absf(along.x) * span * 0.5, minf(w["mid"].z, (w["mid"] + n * dep).z) - absf(along.z) * span * 0.5,
+			absf(along.x) * span + absf(n.x) * dep, absf(along.z) * span + absf(n.z) * dep))
+	_solid(w["mid"] + n * dep * 0.5, Vector2(absf(along.x) * span * 0.5 + absf(n.x) * dep * 0.5, absf(along.z) * span * 0.5 + absf(n.z) * dep * 0.5))
+	_box(Vector3(span, 0.6, dep), Vector3(0, 0.3, dep * 0.5), m["speaker"], true, root)
+	_box(Vector3(span, 0.04, 0.04), Vector3(0, 0.58, dep + 0.01), m["uv"], false, root)
+	# the booth
+	_box(Vector3(2.4, 1.1, 0.8), Vector3(0, 1.15, dep * 0.55), m["speaker"], false, root)
+	_box(Vector3(2.5, 0.05, 0.9), Vector3(0, 1.72, dep * 0.55), m["bartop"], false, root)
+	_box(Vector3(2.3, 0.06, 0.02), Vector3(0, 1.05, dep * 0.55 + 0.41), m["ledwall"], false, root)
+	for s in [-0.75, 0.75]:
+		_box(Vector3(0.55, 0.08, 0.45), Vector3(s, 1.78, dep * 0.55), m["chrome"], false, root)
+		var plat := _cyl(0.18, 0.18, 0.02, Vector3(s, 1.83, dep * 0.55), G.neon_mat(Color(0.03, 0.03, 0.03), Color(1, 0.2, 0.7), 0.1, 0.0, 1.0, 0.1, 0.2), false, root, 20)
+		_box(Vector3(0.02, 0.005, 0.15), Vector3(0, 0.012, 0.08), m["chrome"], false, plat)
+		spinners.append([plat, 3.5])
+	_box(Vector3(0.4, 0.1, 0.35), Vector3(0, 1.79, dep * 0.55), m["speaker"], false, root)
+	_fit(root)   # the booth on the riser (the riser has its own)
+	for k in 6:   # the mixer's little lights
+		_box(Vector3(0.02, 0.01, 0.02), Vector3(-0.15 + k * 0.06, 1.85, dep * 0.55 + 0.1), G.emat(CLUB_COLS[k % CLUB_COLS.size()], 5.0), false, root)
+	# the lasers come off the front of the booth
+	var lp := Node3D.new()
+	lp.position = Vector3(0, 1.9, dep * 0.55 + 0.4)
+	root.add_child(lp)
+	var beams := []
+	var lm := G.emat(Color(0.05, 1.0, 0.15), 2.5)
+	lm.albedo_color = Color(0.05, 1.0, 0.15)
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for k in 7:
+		var holder := Node3D.new()
+		holder.rotation = Vector3(-0.06 - 0.025 * absf(k - 3), (k - 3) * 0.16, 0)   # up over everyone's heads
+		lp.add_child(holder)
+		var bx := _box(Vector3(0.012, 0.012, 1.0), Vector3(0, 0, 0.5), lm, false, holder)
+		bx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beams.append(holder)
+	lasers.append([lp, beams, rng.randf() * TAU])
+	# stacks either side of the stage, on the floor
+	for s in [-1.0, 1.0]:
+		var p: Vector3 = w["mid"] + along * s * (span * 0.5 + 0.7) + n * 0.6
+		if _fits(i, p, 0.6):
+			_reserve(i, _rect_at(p, 0.6))
+			_solid(p, Vector2(0.6, 0.6))
+			var st := Node3D.new()
+			st.position = p
+			st.basis = b
+			here.add_child(st)
+			for k in 2:
+				_box(Vector3(1.1, 1.25, 0.9), Vector3(0, 0.63 + k * 1.28, 0), m["speaker"], false, st)
+				var cone := _cyl(0.38 - k * 0.12, 0.38 - k * 0.12, 0.06, Vector3(0, 0.63 + k * 1.28, 0.45), m["cone"], false, st, 20)
+				cone.rotation.x = PI * 0.5
+				spinners.append([cone, 0.0])   # (its pump is done in _club_tick)
+			_fit(st)
+
+
+## A long bar: black front with a strip of light along the bottom, a polished top, glasses on it,
+## stools along the customers' side.
+func _bar_counter(i: int, r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.1
+	var root := _long(r, Vector3(l, 1.1, 0.75))
+	_box(Vector3(l, 1.05, 0.7), Vector3(0, 0.52, 0), m["speaker"], false, root)
+	_box(Vector3(l + 0.1, 0.06, 0.85), Vector3(0, 1.08, 0), m["bartop"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(l - 0.1, 0.03, 0.03), Vector3(0, 0.08, s * 0.37), m["uv"], false, root)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.7, 0.85, 0.9, 0.35)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	for k in rng.randi_range(2, 5):
+		_cyl(0.035, 0.03, 0.12, Vector3(rng.randf_range(-0.45, 0.45) * l, 1.17, rng.randf_range(-0.2, 0.2)), glass, false, root, 8)
+	# low pendants over the bar
+	for k in maxi(1, int(l / 2.5)):
+		var p := Vector3((k - (maxi(1, int(l / 2.5)) - 1) * 0.5) * 2.5, 2.4, 0)
+		var y_top: float = plan.areas[i]["h"]
+		_cyl(0.006, 0.006, y_top - p.y, p + Vector3(0, (y_top - p.y) * 0.5, 0), m["chrome"], false, root, 4)
+		_cyl(0.06, 0.18, 0.22, p, m["chrome"], false, root, 12)
+		_cyl(0.05, 0.05, 0.02, p + Vector3(0, -0.11, 0), G.emat(Color(1.0, 0.75, 0.45), 5.0), false, root, 10)
+		var pl := OmniLight3D.new()
+		pl.position = p + Vector3(0, -0.2, 0)
+		pl.light_color = Color(1.0, 0.7, 0.4)
+		pl.light_energy = 1.6
+		pl.omni_range = 4.0
+		root.add_child(pl)
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	var n := int(l / 0.8)
+	for k in n:
+		var p := Vector3((k - (n - 1) * 0.5) * 0.8, 0, side * 0.75)
+		_cyl(0.025, 0.025, 0.72, p + Vector3(0, 0.36, 0), m["chrome"], false, root, 6)
+		_cyl(0.19, 0.19, 0.07, p + Vector3(0, 0.75, 0), m["velvet"], false, root, 12)
+	_fit(root)
+
+
+## Shelves of bottles against a wall, lit from behind.
+func _backbar(i: int, w: Dictionary) -> void:
+	var n: Vector3 = w["n"]
+	var along: Vector3 = w["along"]
+	var span := minf(w["len"] - 0.6, 5.0)
+	for k in range(-int(span * 0.5), int(span * 0.5) + 1):
+		if not _fits(i, w["mid"] + n * 0.35 + along * k, 0.3):
+			return
+	_reserve(i, _rect_at(w["mid"] + n * 0.2, 0.25))
+	var root := Node3D.new()
+	root.position = w["mid"]
+	root.basis = Basis(Vector3.UP, atan2(n.x, n.z))
+	here.add_child(root)
+	var warm := rng.randf() < 0.6
+	var back_col := Color(1.0, 0.55, 0.2) if warm else Color(0.2, 0.7, 1.0)
+	_box(Vector3(span, 1.6, 0.04), Vector3(0, 1.75, 0.03), G.emat(back_col, 0.45), false, root)
+	var bl := OmniLight3D.new()
+	bl.position = Vector3(0, 1.8, 0.6)
+	bl.light_color = back_col
+	bl.light_energy = 1.0
+	bl.omni_range = 4.5
+	root.add_child(bl)
+	_box(Vector3(span, 0.9, 0.45), Vector3(0, 0.45, 0.23), m["speaker"], true, root)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var bottle := CylinderMesh.new()
+	bottle.top_radius = 0.025
+	bottle.bottom_radius = 0.045
+	bottle.height = 0.3
+	bottle.radial_segments = 8
+	mm.mesh = bottle
+	var xf := []
+	var cols := []
+	var glass_cols := [Color(0.35, 0.18, 0.05), Color(0.1, 0.35, 0.12), Color(0.8, 0.85, 0.9), Color(0.6, 0.1, 0.1), Color(0.15, 0.2, 0.5)]
+	for shelf in 3:
+		var y := 1.1 + shelf * 0.5
+		_box(Vector3(span, 0.025, 0.26), Vector3(0, y, 0.15), m["chrome"], false, root)
+		var x := -span * 0.5 + 0.1
+		while x < span * 0.5 - 0.1:
+			xf.append(Transform3D(Basis(), Vector3(x, y + 0.165, 0.15)))
+			var gc: Color = glass_cols[rng.randi() % glass_cols.size()]
+			gc.a = 0.85
+			cols.append(gc)
+			x += rng.randf_range(0.1, 0.18)
+	mm.instance_count = xf.size()
+	for k in xf.size():
+		mm.set_instance_transform(k, xf[k])
+		mm.set_instance_color(k, cols[k])
+	var bmat := StandardMaterial3D.new()
+	bmat.vertex_color_use_as_albedo = true
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.roughness = 0.1
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = bmat
+	root.add_child(mi)
+	_fit(root)
+
+
+## A velvet booth, open on one side, a little table in it with a candle.
+func _booth(r: Rect2i) -> void:
+	var sx := float(r.size.x) - 0.1
+	var sz := float(r.size.y) - 0.1
+	var root := Node3D.new()
+	root.position = Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+	root.rotation.y = [0.0, PI][rng.randi() % 2]
+	here.add_child(root)
+	_box(Vector3(sx, 1.0, 0.25), Vector3(0, 0.5, -sz * 0.5 + 0.125), m["velvet"], false, root)
+	_box(Vector3(sx - 0.5, 0.42, 0.55), Vector3(0, 0.21, -sz * 0.5 + 0.52), m["velvet"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.25, 1.0, sz - 0.25), Vector3(s * (sx * 0.5 - 0.125), 0.5, 0.125), m["velvet"], false, root)
+		_box(Vector3(0.55, 0.42, sz - 0.8), Vector3(s * (sx * 0.5 - 0.52), 0.21, 0.4), m["velvet"], false, root)
+	_cyl(0.05, 0.05, 0.68, Vector3(0, 0.34, 0.2), m["chrome"], false, root, 6)
+	_cyl(0.42, 0.42, 0.04, Vector3(0, 0.7, 0.2), m["bartop"], false, root, 16)
+	_cyl(0.03, 0.03, 0.06, Vector3(0, 0.75, 0.2), G.emat(Color(1.0, 0.5, 0.15), 3.0), false, root, 8)
+	_fit(root)
+	var fl := OmniLight3D.new()
+	fl.position = Vector3(0, 0.95, 0.2)
+	fl.light_color = Color(1.0, 0.55, 0.2)
+	fl.light_energy = 0.8
+	fl.omni_range = 2.5
+	fl.set_meta("base", 0.8)
+	root.add_child(fl)
+	fire_lights.append(fl)
+
+
+## Neon words on a wall.
+func _neon_word(w: Dictionary, text: String) -> void:
+	var col: Color = CLUB_COLS[rng.randi() % CLUB_COLS.size()]
+	var lb := Label3D.new()
+	lb.text = text
+	lb.font_size = 110
+	lb.pixel_size = 0.005
+	lb.shaded = false
+	lb.double_sided = false
+	lb.modulate = col * 3.0
+	lb.outline_size = 28
+	lb.outline_modulate = Color(col.r, col.g, col.b, 0.35)
+	lb.position = w["mid"] + w["n"] * 0.05 + Vector3(0, 2.4 if plan.areas[w["area"]]["h"] > 3.5 else 2.0, 0)
+	lb.rotation.y = atan2(w["n"].x, w["n"].z)
+	here.add_child(lb)
+	var gl := OmniLight3D.new()
+	gl.position = lb.position + w["n"] * 0.6
+	gl.light_color = col
+	gl.light_energy = 1.2
+	gl.omni_range = 4.0
+	here.add_child(gl)
+
+
+## Cups, glowsticks and the odd flyer.
+func _floor_trash(i: int) -> void:
+	var red := G.neon_mat(Color(0.55, 0.05, 0.05), Color(1.0, 0.3, 0.3), 0.1, 0.0, 1.0, 0.3, 0.4)
+	for k in rng.randi_range(3, 9):
+		var p := _any(i)
+		var cup := _cyl(0.045, 0.035, 0.11, p + Vector3(0, 0.055, 0), red, false, null, 8)
+		if rng.randf() < 0.7:
+			cup.rotation = Vector3(PI * 0.5, rng.randf() * TAU, 0)
+			cup.position.y = 0.045
+	for k in rng.randi_range(2, 6):
+		var stick := _cyl(0.008, 0.008, 0.15, _any(i) + Vector3(0, 0.01, 0), G.emat(CLUB_COLS[rng.randi() % CLUB_COLS.size()], 4.0), false, null, 6)
+		stick.rotation = Vector3(PI * 0.5, rng.randf() * TAU, 0)
+
+
+func _club_tick(delta: float) -> void:
+	var beat: float = G.main.mus.beats() if G.main != null and G.main.mus != null else t * 2.0
+	var ph := fmod(beat, 1.0)
+	var bar := floori(beat / 4.0)
+	var kick := exp(-ph * 5.0)
+	var hi := clampf(G.fumes + G.trip * 0.7, 0.0, 1.0)
+	for mt in beat_mats:
+		mt.set_shader_parameter("beat", beat)
+	var sp := 1.0 + hi * 1.5
+	for mv in movers:
+		var p: Node3D = mv[0]
+		var phs: float = mv[1]
+		p.rotation.x = sin(t * 0.55 * sp + phs) * 0.75
+		p.rotation.z = sin(t * 0.4 * sp + phs * 1.7) * 0.75
+		var col: Color = CLUB_COLS[(bar + mv[2]) % CLUB_COLS.size()]
+		mv[3].set_shader_parameter("color", col)
+		var s: SpotLight3D = mv[4]
+		s.light_color = col
+		var strobe := 1.0
+		if hi > 0.4 and int(beat * 4.0) % 2 == 0:
+			strobe = 0.1   # high, they strobe on the 16ths
+		s.light_energy = mv[5] * (0.55 + 0.45 * kick) * strobe
+		mv[3].set_shader_parameter("strength", 0.25 * (0.6 + 0.4 * kick) * strobe)
+	for sn in spinners:
+		var nd: Node3D = sn[0]
+		if sn[1] == 0.0:
+			nd.scale = Vector3.ONE * (1.0 + kick * 0.12)   # a woofer, pumping
+		else:
+			nd.rotate_y(delta * sn[1] * (1.0 + hi))
+	for lz in lasers:
+		var lp: Node3D = lz[0]
+		var on := bar % 4 != 1 or hi > 0.3
+		lp.visible = on
+		if not on:
+			continue
+		lp.rotation.y = sin(t * 0.8 * sp + lz[2]) * 0.6
+		lp.rotation.x = sin(t * 0.37 * sp) * 0.06
+		var space := get_world_3d().direct_space_state
+		for hd in lz[1]:
+			var hn: Node3D = hd
+			var from := hn.global_position
+			var dir := hn.global_basis.z.normalized()
+			var q := PhysicsRayQueryParameters3D.create(from, from + dir * 30.0, 1)
+			var res := space.intersect_ray(q)
+			hn.scale = Vector3(1, 1, (from.distance_to(res["position"]) if not res.is_empty() else 30.0))
+	for fg in floor_glows:
+		var gl: OmniLight3D = fg[0]
+		gl.light_color = CLUB_COLS[(bar + fg[1]) % CLUB_COLS.size()]
+		gl.light_energy = 0.5 + 0.7 * kick
+
+
+# ---------------------------------------------------------------- the carnival
+
+const STALL_WORDS := ["EVERYONE WINS", "NO REFUNDS", "TRY AGAIN", "STEP RIGHT UP", "3 FOR $1", "YOU AGAIN?", "WINNER"]
+const CART_WORDS := ["POPCORN", "CORN DOGS", "COTTON CANDY", "FUNNEL CAKE", "LEMONADE"]
+var turners: Array = []    # [node, axis, radians per second]: the carousel, the wheel
+var bobbers: Array = []    # [node, base y, phase, height]: horses, balloons
+var gondolas: Array = []   # [cab, wheel]: kept hanging level as the wheel turns
+var swingers: Array = []   # [node, phase]: the trapeze
+var sliders: Array = []    # [node, span, speed]: shooting gallery ducks
+static var waltz: AudioStreamWAV
+
+
+## A carnival, closed for the night and not empty. Sober: a real one, filthy canvas, half the bulbs
+## dead, the merry-go-round still turning with nobody on it. High: the seams in the canvas burn.
+func _decor_carnival(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	for q in plan.islands:
+		if q["area"] == i:
+			if q["kind"] == "hay":
+				_hay(q["rect"])
+			elif q["kind"] == "cart":
+				_food_cart(q["rect"])
+	match a["type"]:
+		"midway":
+			_midway(i)
+		"carousel":
+			_carousel(i)
+		"bigtop":
+			_bigtop(i)
+		"lot":
+			_ferris_wheel(i)
+	if not plan.is_link(i):
+		for k in rng.randi_range(0, 2):
+			_balloon(_any(i))
+		if rng.randf() < 0.35:
+			var ws := _walls_of(i, 2.0)
+			if not ws.is_empty():
+				_clown_board(i, ws[rng.randi() % ws.size()])
+		_litter(i)
+	if rng.randf() < 0.3:
+		_shroom_model(_wall_hug(i, 0.4), rng.randf_range(0.5, 1.0))
+
+
+## Lights for an area that its set pieces don't already light: string lights zigzagging across
+## halls, a lamp on a pole in the small rooms.
+func _carnival_light(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	if plan.is_link(i):
+		for r in a["rects"]:
+			if maxi(r.size.x, r.size.y) >= 4:
+				_zigzag_lights(r, 3.9, 1)
+		return
+	if a["type"] in ["start", "exit", "closet"]:
+		for k in (2 if a["type"] != "closet" else 1):
+			var p = _spot(i, 0.4)
+			if p != null:
+				_pole_lamp(p)
+
+
+## Zigzag of string lights across a rect, wall to wall, the long way.
+func _zigzag_lights(r: Rect2i, y: float, lamps: int) -> void:
+	var along_x := r.size.x >= r.size.y
+	var length := float(r.size.x if along_x else r.size.y)
+	var w := float(r.size.y if along_x else r.size.x)
+	var pts: Array[Vector3] = []
+	var k := 0
+	var d := 1.0
+	while d < length - 0.5:
+		var side := -0.5 if k % 2 == 0 else 0.5
+		if along_x:
+			pts.append(Vector3(r.position.x + d, y, r.position.y + w * 0.5 + side * (w - 0.1)))
+		else:
+			pts.append(Vector3(r.position.x + w * 0.5 + side * (w - 0.1), y, r.position.y + d))
+		d += rng.randf_range(2.6, 3.6)
+		k += 1
+	var every := maxi(1, (pts.size() - 1) / maxi(1, lamps))
+	for j in pts.size() - 1:
+		_string_lights(pts[j], pts[j + 1], 0.45, 1 if j % every == 0 else 0)
+
+
+## A sagging wire of bulbs from a to b. Some are dead. lamps: how many of them really light anything.
+func _string_lights(a: Vector3, b: Vector3, sag: float, lamps: int) -> void:
+	var n := maxi(3, int(a.distance_to(b) / 0.5))
+	var pts: Array[Vector3] = []
+	for k in n + 1:
+		var t0 := float(k) / n
+		pts.append(a.lerp(b, t0) - Vector3(0, sag * 4.0 * t0 * (1.0 - t0), 0))
+	var wire := []
+	var lit := []
+	var dead := []
+	for k in n:
+		wire.append(_seg_xform(pts[k], pts[k + 1], 0.012))
+		if k > 0:
+			var bx := Transform3D(Basis().scaled(Vector3(1, 1.3, 1)), pts[k] + Vector3(0, -0.07, 0))
+			if rng.randf() < 0.22:
+				dead.append(bx)
+			else:
+				lit.append(bx)
+	var w := _multi(_unit_cyl(4), m["iron"], wire)
+	if w != null:
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for g in [[lit, m["bulb"]], [dead, m["dead"]]]:
+		var mi := _multi(_bulb_mesh(0.045), g[1], g[0])
+		if mi != null:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in lamps:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.72, 0.42)
+		l.light_energy = 1.5
+		l.omni_range = 7.5
+		l.position = pts[n / 2] + Vector3(0, -0.3, 0)
+		l.set_meta("base", 1.5)
+		here.add_child(l)
+		if rng.randf() < 0.25:
+			flicker_lights.append(l)
+
+
+func _unit_cyl(segs: int) -> CylinderMesh:
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = segs
+	cm.rings = 1
+	return cm
+
+
+func _bulb_mesh(r: float) -> SphereMesh:
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 8
+	sm.rings = 4
+	return sm
+
+
+## A transform that stretches a unit cylinder from p to q.
+func _seg_xform(p: Vector3, q: Vector3, r: float) -> Transform3D:
+	var d := q - p
+	var y := d.normalized()
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	return Transform3D(Basis(x * r, y * d.length(), z * r), (p + q) * 0.5)
+
+
+## A wooden pole with a bare bulb on an arm.
+func _pole_lamp(p: Vector3) -> void:
+	_solid(p, Vector2(0.15, 0.15))
+	_cyl(0.07, 0.09, 3.8, p + Vector3(0, 1.9, 0), m["wood"], true, null, 6)
+	_box(Vector3(0.7, 0.06, 0.06), p + Vector3(0.3, 3.7, 0), m["wood"])
+	_cyl(0.004, 0.004, 0.3, p + Vector3(0.6, 3.55, 0), m["iron"], false, null, 4)
+	_sphere(0.07, 0.14, p + Vector3(0.6, 3.36, 0), m["bulb"])
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.72, 0.42)
+	l.light_energy = 2.4
+	l.omni_range = 10.0
+	l.shadow_enabled = true
+	l.position = p + Vector3(0.6, 3.2, 0)
+	l.set_meta("base", 2.4)
+	here.add_child(l)
+	if rng.randf() < 0.3:
+		flicker_lights.append(l)
+
+
+## Is the floor clear in front of wall w, span long, depth deep, centred `off` along it?
+func _wall_clear(i: int, w: Dictionary, off: float, span: float, depth: float) -> bool:
+	var n: Vector3 = w["n"]
+	var along: Vector3 = w["along"]
+	var mid: Vector3 = w["mid"]
+	var x := -span * 0.5 + 0.45
+	while x <= span * 0.5 - 0.45 + 0.01:
+		var y := 0.45
+		while y <= depth - 0.45 + 0.01:
+			if not _fits(i, mid + along * (off + x) + n * y, 0.44):
+				return false
+			y += 0.8
+		x += 0.8
+	return true
+
+
+func _claim_wall(i: int, w: Dictionary, off: float, span: float, depth: float) -> void:
+	var n: Vector3 = w["n"]
+	var along: Vector3 = w["along"]
+	var c: Vector3 = w["mid"] + along * off + n * depth * 0.5
+	var half := Vector2(absf(along.x) * span * 0.5 + absf(n.x) * depth * 0.5, absf(along.z) * span * 0.5 + absf(n.z) * depth * 0.5)
+	_reserve(i, Rect2(c.x - half.x, c.z - half.y, half.x * 2.0, half.y * 2.0))
+	_solid(c, half)
+
+
+## Put a node _multi made under another parent (its transforms are then in that parent's space).
+func _move_under(n: Node3D, parent: Node3D) -> void:
+	if n == null:
+		return
+	n.get_parent().remove_child(n)
+	parent.add_child(n)
+
+
+# ---------------------------------------------------------------- midway
+
+func _midway(i: int) -> void:
+	var r: Rect2i = plan.areas[i]["main"]
+	for w in _walls_of(i, 3.6):
+		var wl: float = w["len"]
+		var off := -wl * 0.5 + 1.8
+		while off <= wl * 0.5 - 1.8:
+			if rng.randf() < 0.85 and _wall_clear(i, w, off, 3.0, 1.6):
+				_claim_wall(i, w, off, 3.0, 1.6)
+				_stall(w, off)
+				off += 3.6
+			else:
+				off += 1.0
+	_zigzag_lights(r, 4.3, 3)
+
+
+## A game stall against the canvas: counter, posts, a striped awning with a scalloped edge, a bulb,
+## prizes hanging by their necks, and the game.
+func _stall(w: Dictionary, off: float) -> void:
+	var n: Vector3 = w["n"]
+	var root := Node3D.new()
+	root.position = w["mid"] + w["along"] * off
+	root.basis = Basis(Vector3.UP, atan2(n.x, n.z))   # +Z out into the room
+	here.add_child(root)
+	var pa: Material = [m["paint_r"], m["paint_b"], m["paint_y"]][rng.randi() % 3]
+	_box(Vector3(3.0, 1.0, 0.45), Vector3(0, 0.5, 1.35), pa, false, root)
+	_box(Vector3(3.1, 0.06, 0.55), Vector3(0, 1.03, 1.35), m["wood"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.1, 2.9, 0.1), Vector3(s * 1.45, 1.45, 1.5), m["wood"], false, root)
+	# the awning, stripe by stripe
+	var ns := 6
+	for k in ns:
+		var st := _box(Vector3(3.2 / ns, 0.04, 1.9), Vector3(-1.6 + (k + 0.5) * 3.2 / ns, 3.05, 1.0), m["paint_r"] if k % 2 == 0 else m["paint_c"], false, root)
+		st.rotation.x = 0.28
+	for k in 8:
+		var sc := _cyl(0.2, 0.2, 0.03, Vector3(-1.4 + k * 0.4, 2.72, 1.95), m["paint_r"] if k % 2 == 0 else m["paint_c"], false, root, 10)
+		sc.rotation.x = PI * 0.5
+	var lb := Label3D.new()
+	lb.text = STALL_WORDS[rng.randi() % STALL_WORDS.size()]
+	lb.font_size = 64
+	lb.pixel_size = 0.005
+	lb.modulate = Color(0.95, 0.85, 0.55)
+	lb.outline_modulate = Color(0.2, 0.05, 0.02)
+	lb.outline_size = 12
+	lb.position = Vector3(0, 2.45, 1.98)
+	root.add_child(lb)
+	_cyl(0.004, 0.004, 0.4, Vector3(0, 2.6, 1.0), m["iron"], false, root, 4)
+	var dead := rng.randf() < 0.2
+	_sphere(0.07, 0.14, Vector3(0, 2.36, 1.0), m["dead"] if dead else m["bulb"], root)
+	if not dead:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.7, 0.4)
+		l.light_energy = 1.8
+		l.omni_range = 6.0
+		l.shadow_enabled = rng.randf() < 0.35
+		l.position = Vector3(0, 2.2, 1.2)
+		l.set_meta("base", 1.8)
+		root.add_child(l)
+		if rng.randf() < 0.25:
+			flicker_lights.append(l)
+	# prizes: stuffed bears hung by the neck along a bar
+	_cyl(0.02, 0.02, 2.8, Vector3(0, 2.4, 0.3), m["iron"], false, root, 6).rotation.z = PI * 0.5
+	var furs := [Color(0.55, 0.35, 0.2), Color(0.6, 0.15, 0.25), Color(0.25, 0.4, 0.6), Color(0.55, 0.55, 0.2), Color(0.5, 0.48, 0.45)]
+	for k in rng.randi_range(4, 7):
+		var x := -1.2 + k * 0.4
+		var f: Color = furs[rng.randi() % furs.size()]
+		var fm := G.neon_mat(f, Color.from_hsv(f.h, 0.9, 1.0), 0.3, 0.0, 1.0, 0.6, 1.0)
+		var bear := Node3D.new()
+		bear.position = Vector3(x, 2.2, 0.3)
+		bear.rotation.z = rng.randf_range(-0.15, 0.15)
+		root.add_child(bear)
+		_cyl(0.004, 0.004, 0.2, Vector3(0, 0.1, 0), m["iron"], false, bear, 4)
+		_sphere(0.09, 0.18, Vector3(0, -0.06, 0), fm, bear)
+		_sphere(0.12, 0.26, Vector3(0, -0.28, 0), fm, bear)
+		for s in [-1.0, 1.0]:
+			_sphere(0.035, 0.07, Vector3(s * 0.07, 0.02, 0), fm, bear)
+			_cyl(0.035, 0.03, 0.18, Vector3(s * 0.05, -0.48, 0), fm, false, bear, 6)
+			_box(Vector3(0.02, 0.02, 0.01), Vector3(s * 0.03, -0.05, 0.085), _black_mat(), false, bear)
+	# the game
+	match rng.randi() % 3:
+		0:   # milk bottles
+			for row in 3:
+				for k in 3 - row:
+					_cyl(0.05, 0.07, 0.24, Vector3(-0.15 + k * 0.15 + row * 0.075, 1.18 + row * 0.24, 1.35), m["face"], false, root, 8)
+		1:   # a shooting gallery: tin ducks going along a track
+			_box(Vector3(2.8, 0.05, 0.08), Vector3(0, 1.4, 0.6), m["iron"], false, root)
+			for k in 5:
+				var duck := Node3D.new()
+				duck.position = Vector3(-1.2 + k * 0.6, 1.55, 0.6)
+				root.add_child(duck)
+				_box(Vector3(0.22, 0.14, 0.03), Vector3.ZERO, m["paint_y"], false, duck)
+				_box(Vector3(0.09, 0.1, 0.03), Vector3(0.1, 0.1, 0), m["paint_y"], false, duck)
+				sliders.append([duck, 1.4, 0.5])
+		2:   # a clown's head with its mouth open: throw the ball in
+			var face := _cyl(0.75, 0.75, 0.06, Vector3(0, 1.85, 0.25), m["face"], false, root, 20)
+			face.rotation.x = PI * 0.5
+			_sphere(0.1, 0.2, Vector3(0, 1.9, 0.33), m["paint_r"], root)
+			for s in [-1.0, 1.0]:
+				var e := _cyl(0.1, 0.1, 0.02, Vector3(s * 0.25, 2.12, 0.29), _black_mat(), false, root, 10)
+				e.rotation.x = PI * 0.5
+				_sphere(0.22, 0.3, Vector3(s * 0.75, 2.2, 0.25), m["paint_r"], root)   # tufts of hair
+			var mouth := _cyl(0.24, 0.24, 0.02, Vector3(0, 1.55, 0.29), _black_mat(), false, root, 14)
+			mouth.rotation.x = PI * 0.5
+			mouth.scale = Vector3(1.4, 1, 0.8)
+	_fit(root)
+
+
+func _black_mat() -> Material:
+	if not m.has("black"):
+		m["black"] = G.neon_mat(Color(0.02, 0.02, 0.02), Color(1.0, 0.1, 0.4), 0.1, 0.0, 1.0, 0.1, 0.4)
+	return m["black"]
+
+
+# ---------------------------------------------------------------- carousel
+
+func _carousel(i: int) -> void:
+	var r: Rect2i = plan.areas[i]["main"]
+	var c := area_center(i)
+	var big := clampf(minf(r.size.x, r.size.y) * 0.5 - 3.2, 3.0, 5.0)
+	if not _fits(i, c, big, true):
+		big = 3.0
+		if not _fits(i, c, big, true):
+			_zigzag_lights(r, 4.3, 3)
+			return
+	_reserve(i, _rect_at(c, big + 0.3))
+	_solid(c, Vector2(big, big))
+	var root := Node3D.new()
+	root.position = c
+	here.add_child(root)
+	_cyl(big + 0.25, big + 0.3, 0.3, Vector3(0, 0.15, 0), m["paint_b"], false, root, 32)
+	var spin := Node3D.new()
+	root.add_child(spin)
+	turners.append([spin, Vector3.UP, 0.32])
+	_cyl(big, big, 0.12, Vector3(0, 0.36, 0), m["wood"], false, spin, 32)
+	# the middle: gold and mirrors
+	_cyl(0.95, 0.95, 3.3, Vector3(0, 2.0, 0), m["gold"], false, spin, 12)
+	var mirror := StandardMaterial3D.new()
+	mirror.albedo_color = Color(0.6, 0.6, 0.62)
+	mirror.metallic = 1.0
+	mirror.roughness = 0.12
+	for k in 6:
+		var ang := k * TAU / 6.0
+		var pn := _box(Vector3(0.7, 1.4, 0.03), Vector3(sin(ang) * 0.97, 2.1, cos(ang) * 0.97), mirror, false, spin)
+		pn.rotation.y = ang
+	# canopy: a striped cone, a scalloped edge, a ring of bulbs (a lot of them dead)
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.2
+	cone.bottom_radius = big + 0.5
+	cone.height = 1.5
+	cone.radial_segments = 32
+	cone.cap_bottom = false
+	var roof := m["roof"].duplicate() as ShaderMaterial
+	roof.set_shader_parameter("stripes", 32.0)
+	_mi(cone, Vector3(0, 4.4, 0), roof, spin)
+	_cyl(big + 0.5, big + 0.5, 0.35, Vector3(0, 3.5, 0), m["gold"], false, spin, 32)
+	var lit := []
+	var dead := []
+	for k in 40:
+		var ang := k * TAU / 40.0
+		var tr := Transform3D(Basis(), Vector3(sin(ang) * (big + 0.53), 3.5, cos(ang) * (big + 0.53)))
+		if rng.randf() < 0.3:
+			dead.append(tr)
+		else:
+			lit.append(tr)
+	_move_under(_multi(_bulb_mesh(0.05), m["bulb"], lit), spin)
+	_move_under(_multi(_bulb_mesh(0.05), m["dead"], dead), spin)
+	for k in 16:
+		var ang := (k + 0.5) * TAU / 16.0
+		var sc := _cyl(0.32, 0.32, 0.03, Vector3(sin(ang) * (big + 0.52), 3.2, cos(ang) * (big + 0.52)), m["paint_r"] if k % 2 else m["paint_c"], false, spin, 10)
+		sc.rotation = Vector3(PI * 0.5, ang, 0)
+		sc.scale = Vector3(1, 1, 0.6)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.72, 0.45)
+	l.light_energy = 3.0
+	l.omni_range = big + 7.0
+	l.shadow_enabled = true
+	l.position = Vector3(0, 3.0, big * 0.6)
+	spin.add_child(l)
+	# horses, one or two rings of them, going up and down on their poles
+	var rings: Array = [[big - 0.8, 10], [big - 2.0, 6]] if big > 3.5 else [[big - 0.8, 7]]
+	var headless := rng.randi() % 7
+	var watcher := 3 + rng.randi() % 4
+	var nh := 0
+	for ring in rings:
+		var rr: float = ring[0]
+		var cnt: int = ring[1]
+		for k in cnt:
+			var ang: float = (k + (0.5 if rr < big - 1.0 else 0.0)) * TAU / cnt
+			var at := Vector3(sin(ang), 0, cos(ang)) * rr
+			_cyl(0.025, 0.025, 3.0, at + Vector3(0, 1.9, 0), m["gold"], false, spin, 6)
+			var hz := Node3D.new()
+			hz.position = at + Vector3(0, 1.3, 0)
+			hz.rotation.y = ang + PI * 0.5   # facing round the way it turns
+			spin.add_child(hz)
+			_horse(hz, nh == headless, nh == watcher)
+			bobbers.append([hz, 1.3, rng.randf() * TAU, 0.22])
+			nh += 1
+	_fit(root)
+	# a music box waltz, a little slow, a little out of tune
+	var mb := AudioStreamPlayer3D.new()
+	mb.stream = _waltz()
+	mb.unit_size = 5.0
+	mb.max_distance = 30.0
+	mb.volume_db = -6.0
+	mb.position = c + Vector3(0, 2.5, 0)
+	mb.autoplay = true
+	here.add_child(mb)
+
+
+func _cyl_shape(r: float, h: float) -> CylinderShape3D:
+	var s := CylinderShape3D.new()
+	s.radius = r
+	s.height = h
+	return s
+
+
+## A carousel horse in boxes: off-white, chipped, a red saddle, mid-gallop.
+func _horse(root: Node3D, headless: bool, watching: bool) -> void:
+	var hm: Material = m["horse"]
+	_box(Vector3(0.3, 0.38, 0.95), Vector3.ZERO, hm, false, root)
+	_box(Vector3(0.32, 0.1, 0.4), Vector3(0, 0.22, 0.05), m["paint_r"], false, root)
+	_box(Vector3(0.33, 0.05, 0.42), Vector3(0, 0.08, 0.05), m["gold"], false, root)
+	var neck := Node3D.new()
+	neck.position = Vector3(0, 0.12, -0.42)
+	neck.rotation.x = 0.7
+	root.add_child(neck)
+	_box(Vector3(0.2, 0.5, 0.22), Vector3(0, 0.22, 0), hm, false, neck)
+	_box(Vector3(0.05, 0.45, 0.12), Vector3(0, 0.22, 0.12), m["gold"], false, neck)   # mane
+	if not headless:
+		var head := Node3D.new()
+		head.position = Vector3(0, 0.48, 0)
+		if watching:
+			head.rotation.y = PI * 0.45   # this one looks at you as it goes round
+		neck.add_child(head)
+		_box(Vector3(0.18, 0.18, 0.4), Vector3(0, 0.0, -0.12), hm, false, head).rotation.x = -0.5
+		for s in [-1.0, 1.0]:
+			_box(Vector3(0.04, 0.1, 0.04), Vector3(s * 0.06, 0.13, 0.02), hm, false, head)
+			_sphere(0.025, 0.05, Vector3(s * 0.092, 0.03, -0.1), _black_mat(), head)
+	else:
+		_cyl(0.07, 0.09, 0.04, Vector3(0, 0.48, 0), _black_mat(), false, neck, 8)
+	for leg in [[-0.1, -0.35, 0.9], [0.1, -0.35, 1.2], [-0.1, 0.38, -0.6], [0.1, 0.38, -0.9]]:
+		var lg := Node3D.new()
+		lg.position = Vector3(leg[0], -0.12, leg[1])
+		lg.rotation.x = leg[2]
+		root.add_child(lg)
+		_box(Vector3(0.07, 0.45, 0.08), Vector3(0, -0.22, 0), hm, false, lg)
+		_box(Vector3(0.08, 0.06, 0.1), Vector3(0, -0.45, 0), m["gold"], false, lg)
+	_box(Vector3(0.06, 0.35, 0.06), Vector3(0, 0.0, 0.55), m["gold"], false, root).rotation.x = 0.6
+
+
+## A waltz on a music box: a minor-key tune over oom-pah-pah, the whole thing drifting in pitch
+## like a worn-out tape. Made once, looped.
+func _waltz() -> AudioStreamWAV:
+	if waltz != null:
+		return waltz
+	var rate := 16000
+	var beat := 0.6
+	var mel := [[0, 7], [1, 12], [2, 15], [3, 14], [5, 12], [6, 11], [7, 12], [8, 14], [9, 7],
+		[12, 8], [13, 12], [14, 17], [15, 15], [17, 12], [18, 14], [19, 11], [20, 7], [21, 12]]
+	var bars := [[-12, 3], [-17, 4], [-17, 4], [-12, 3], [-19, 3], [-12, 3], [-17, 4], [-12, 3]]
+	var notes := []   # [start s, semitones from A4, loudness]
+	for q in mel:
+		notes.append([q[0] * beat, q[1], 0.5])
+	for b in bars.size():
+		var root_n: int = bars[b][0]
+		var third: int = bars[b][1]
+		notes.append([b * 3 * beat, root_n, 0.45])
+		for k in [1, 2]:
+			notes.append([(b * 3 + k) * beat, root_n + 12 + third, 0.16])
+			notes.append([(b * 3 + k) * beat, root_n + 19, 0.13])
+	var total := 24 * beat
+	var n := int(total * rate)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ring := int(1.1 * rate)
+	for nt in notes:
+		var f0: float = 440.0 * pow(2.0, float(nt[1]) / 12.0)
+		var i0 := int(float(nt[0]) * rate)
+		var amp: float = nt[2]
+		var ph := 0.0
+		for j in ring:
+			var idx := (i0 + j) % n   # wraps round, so the loop is seamless
+			var tt := float(j) / rate
+			var tabs := float(i0 + j) / rate
+			ph += f0 * (1.0 + 0.012 * sin(TAU * 0.23 * tabs) + 0.004 * sin(TAU * 1.7 * tabs)) / rate
+			var x := sin(TAU * ph) + 0.35 * sin(TAU * ph * 2.0) + 0.12 * sin(TAU * ph * 5.4)
+			s[idx] += x * exp(-tt * 3.2) * amp * minf(1.0, tt * 400.0)
+	for j in n:
+		s[j] = tanh(s[j] * 0.7) * 0.8
+	waltz = Sfx.wav(s, rate, true)
+	return waltz
+
+
+# ---------------------------------------------------------------- big top
+
+func _bigtop(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var r: Rect2i = a["main"]
+	var c := area_center(i)
+	var h: float = a["h"]
+	# the tent: a striped cone over the whole room, up from the tops of the walls
+	var rad := Vector2(r.size).length() * 0.5 + 0.6
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.25
+	cone.bottom_radius = rad
+	cone.height = 6.5
+	cone.radial_segments = 28
+	cone.cap_bottom = false
+	cone.cap_top = false
+	var roof := m["roof"].duplicate() as ShaderMaterial
+	roof.set_shader_parameter("stripes", 28.0)
+	_mi(cone, Vector3(c.x, h + 3.25, c.z), roof)
+	_cyl(0.18, 0.2, h + 6.6, Vector3(c.x, (h + 6.6) * 0.5, c.z), m["wood"], true, null, 8)
+	_solid(c, Vector2(0.25, 0.25))
+	_reserve(i, _rect_at(c, 0.4))
+	# the ring
+	var ring_r := clampf(minf(r.size.x, r.size.y) * 0.5 - 3.0, 3.0, 6.0)
+	_cyl(ring_r, ring_r, 0.02, Vector3(c.x, 0.012, c.z), m["sawdust"], false, null, 32)
+	for k in 28:
+		var ang := k * TAU / 28.0
+		var cb := _box(Vector3(ring_r * TAU / 28.0 - 0.04, 0.3, 0.22), c + Vector3(sin(ang), 0, cos(ang)) * (ring_r + 0.1) + Vector3(0, 0.15, 0), m["paint_r"] if k % 2 else m["paint_c"], false)
+		cb.rotation.y = ang
+	var drum := _cyl(0.45, 0.45, 0.6, c + Vector3(ring_r * 0.45, 0.3, 0), m["paint_b"], true, null, 16)
+	_cyl(0.47, 0.47, 0.06, drum.position + Vector3(0, 0.3, 0), m["gold"], true, null, 16)
+	_solid(drum.position, Vector2(0.47, 0.47))
+	# one spot on the ring, from up in the roof
+	var sp := SpotLight3D.new()
+	sp.position = c + Vector3(1.0, h + 4.0, 1.0)
+	here.add_child(sp)
+	var target := c + Vector3(ring_r * 0.2, 0, 0)
+	sp.look_at(target, Vector3.FORWARD)
+	sp.spot_angle = 16.0
+	sp.spot_range = h + 10.0
+	sp.light_energy = 9.0
+	sp.light_color = Color(1.0, 0.92, 0.8)
+	sp.shadow_enabled = true
+	var bm := ShaderMaterial.new()
+	bm.shader = BEAM
+	bm.set_shader_parameter("color", Color(1.0, 0.9, 0.75))
+	bm.set_shader_parameter("strength", 0.16)
+	var len := sp.position.distance_to(target)
+	var bcm := CylinderMesh.new()
+	bcm.top_radius = 0.15
+	bcm.bottom_radius = len * tan(deg_to_rad(16.0)) * 0.9
+	bcm.height = len
+	bcm.cap_top = false
+	bcm.cap_bottom = false
+	var beam := _mi(bcm, (sp.position + target) * 0.5, bm)
+	beam.look_at(target, Vector3.FORWARD)
+	beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)   # the narrow end up at the lamp
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# a trapeze, still swinging
+	var tp := Node3D.new()
+	tp.position = c + Vector3(-ring_r * 0.4, h + 3.0, 0)
+	here.add_child(tp)
+	for s in [-0.5, 0.5]:
+		_cyl(0.01, 0.01, 4.0, Vector3(s, -2.0, 0), m["iron"], false, tp, 4)
+	_cyl(0.025, 0.025, 1.0, Vector3(0, -4.0, 0), m["iron"], false, tp, 6).rotation.z = PI * 0.5
+	swingers.append([tp, rng.randf() * TAU])
+	# bleachers along the walls
+	for w in _walls_of(i, 5.0):
+		var span := minf(float(w["len"]) - 1.0, 8.0)
+		if rng.randf() < 0.7 and _wall_clear(i, w, 0.0, span, 2.4):
+			_claim_wall(i, w, 0.0, span, 2.4)
+			_bleachers(w, span)
+	# string lights round the top of the walls
+	for w in _walls_of(i, 3.0):
+		var e: Vector3 = w["along"] * (float(w["len"]) * 0.5 - 0.3)
+		var base: Vector3 = w["mid"] + w["n"] * 0.15 + Vector3(0, h - 0.4, 0)
+		_string_lights(base - e, base + e, 0.35, 1)
+
+
+func _bleachers(w: Dictionary, span: float) -> void:
+	var n: Vector3 = w["n"]
+	var root := Node3D.new()
+	root.position = w["mid"]
+	root.basis = Basis(Vector3.UP, atan2(n.x, n.z))
+	here.add_child(root)
+	for k in 3:
+		var y := 0.4 + k * 0.45
+		var z := 2.0 - k * 0.75
+		_box(Vector3(span, 0.08, 0.5), Vector3(0, y, z), m["wood"], false, root)
+		_box(Vector3(span, y, 0.06), Vector3(0, y * 0.5, z + 0.22), m["iron"], false, root)
+	_fit(root)
+
+
+# ---------------------------------------------------------------- the lot
+
+## A ferris wheel standing outside the fence, over the canvas, turning slowly.
+func _ferris_wheel(i: int) -> void:
+	var ws := _walls_of(i, 6.0)
+	ws.shuffle()
+	for w in ws:
+		var n: Vector3 = w["n"]
+		var along: Vector3 = w["along"]
+		var mid: Vector3 = w["mid"]
+		var clear := true
+		for x in range(-9, 10, 3):
+			for d in [2.0, 4.0, 6.0, 8.0, 10.0]:
+				if plan.tile.has(plan.at(mid - n * d + along * x)):
+					clear = false
+		if not clear:
+			continue
+		var rad := 8.0
+		var root := Node3D.new()
+		root.position = mid - n * 7.5 + Vector3(0, rad + 4.0, 0)
+		root.basis = Basis(Vector3.UP, atan2(n.x, n.z))   # its face toward the room
+		here.add_child(root)
+		for s in [-1.0, 1.0]:
+			for z in [-1.0, 1.0]:
+				_mi_seg(Vector3(s * 4.5, -rad - 4.0, z * 1.6), Vector3(0, 0, z * 0.6), 0.12, m["iron"], root)
+		var wheel := Node3D.new()
+		root.add_child(wheel)
+		turners.append([wheel, Vector3.BACK, 0.06])
+		_cyl(0.5, 0.5, 1.4, Vector3.ZERO, m["iron"], false, wheel, 12).rotation.x = PI * 0.5
+		var segs := []
+		var lit := []
+		var dead := []
+		var spokes := 16
+		for z in [-0.6, 0.6]:
+			for k in 48:
+				var a0 := k * TAU / 48.0
+				var a1 := (k + 1) * TAU / 48.0
+				segs.append(_seg_xform(Vector3(cos(a0) * rad, sin(a0) * rad, z), Vector3(cos(a1) * rad, sin(a1) * rad, z), 0.08))
+				var bt := Transform3D(Basis(), Vector3(cos(a0) * (rad + 0.12), sin(a0) * (rad + 0.12), z))
+				if rng.randf() < 0.22:
+					dead.append(bt)
+				else:
+					lit.append(bt)
+			for k in spokes:
+				var a0 := k * TAU / spokes
+				segs.append(_seg_xform(Vector3(0, 0, z), Vector3(cos(a0) * rad, sin(a0) * rad, z), 0.04))
+		for g in [[segs, _unit_cyl(6), m["iron"]], [lit, _bulb_mesh(0.15), m["bulb"]], [dead, _bulb_mesh(0.15), m["dead"]]]:
+			var inst := _multi(g[1], g[2], g[0])
+			if inst != null:
+				_move_under(inst, wheel)
+				inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for k in 12:
+			var a0 := k * TAU / 12.0
+			var hang := Node3D.new()
+			hang.position = Vector3(cos(a0) * rad, sin(a0) * rad, 0)
+			wheel.add_child(hang)
+			var cab := Node3D.new()
+			hang.add_child(cab)
+			gondolas.append([cab, root])
+			var pm: Material = m["paint_r"] if k % 2 else m["paint_b"]
+			_box(Vector3(1.2, 0.08, 1.0), Vector3(0, -1.4, 0), pm, false, cab)
+			_box(Vector3(1.2, 0.5, 0.06), Vector3(0, -1.15, 0.47), pm, false, cab)
+			_box(Vector3(1.2, 0.5, 0.06), Vector3(0, -1.15, -0.47), pm, false, cab)
+			_box(Vector3(1.3, 0.06, 1.1), Vector3(0, -0.15, 0), m["paint_c"], false, cab)
+			_cyl(0.02, 0.02, 1.3, Vector3(0, -0.75, 0), m["iron"], false, cab, 4)
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.6, 0.45)
+		l.light_energy = 2.0
+		l.omni_range = 16.0
+		l.position = mid + n * 2.0 + Vector3(0, 6.0, 0)
+		var hub := OmniLight3D.new()   # so the spokes and the cars show against the sky
+		hub.light_color = Color(1.0, 0.7, 0.45)
+		hub.light_energy = 3.0
+		hub.omni_range = rad + 4.0
+		hub.position = Vector3(0, 0, 2.0)
+		root.add_child(hub)
+		here.add_child(l)
+		_zigzag_lights(plan.areas[i]["main"], 4.3, 2)
+		return
+	_zigzag_lights(plan.areas[i]["main"], 4.3, 3)
+
+
+## A strut from p to q (in parent space).
+func _mi_seg(p: Vector3, q: Vector3, r: float, mat: Material, parent: Node3D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _unit_cyl(6)
+	mi.material_override = mat
+	mi.transform = _seg_xform(p, q, r)
+	parent.add_child(mi)
+
+
+func _hay(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.1
+	var d := float(mini(r.size.x, r.size.y)) - 0.1
+	var root := _long(r, Vector3(l, 0.9, d))
+	var nb := maxi(1, int(l / 1.0))
+	var rows := 2 if d > 1.5 else 1
+	for k in nb:
+		var x := -l * 0.5 + (k + 0.5) * l / nb
+		for row in rows:
+			_box(Vector3(l / nb - 0.05, 0.45, 0.48), Vector3(x, 0.23, (row - (rows - 1) * 0.5) * 0.5), m["straw"], false, root)
+		if rng.randf() < 0.5:
+			_box(Vector3(l / nb - 0.1, 0.42, 0.46), Vector3(x, 0.68, 0), m["straw"], false, root).rotation.y = rng.randf_range(-0.2, 0.2)
+	_fit(root)
+
+
+## A food cart: wheels, a striped canopy, a sign.
+func _food_cart(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.4
+	var root := _long(r, Vector3(l, 1.3, 1.2))
+	_box(Vector3(l, 1.0, 1.1), Vector3(0, 0.75, 0), m["paint_c"], false, root)
+	_box(Vector3(l + 0.04, 0.25, 1.14), Vector3(0, 0.38, 0), m["paint_r"], false, root)
+	for s in [-1.0, 1.0]:
+		var wh := _cyl(0.3, 0.3, 0.08, Vector3(s * (l * 0.5 - 0.4), 0.3, 0.6), m["iron"], false, root, 12)
+		wh.rotation.x = PI * 0.5
+		_box(Vector3(0.05, 1.3, 0.05), Vector3(s * (l * 0.5 - 0.05), 1.9, 0.5), m["iron"], false, root)
+		_box(Vector3(0.05, 1.3, 0.05), Vector3(s * (l * 0.5 - 0.05), 1.9, -0.5), m["iron"], false, root)
+	var ns := 6
+	for k in ns:
+		_box(Vector3(l / ns, 0.04, 1.3), Vector3(-l * 0.5 + (k + 0.5) * l / ns, 2.58, 0), m["paint_r"] if k % 2 == 0 else m["paint_c"], false, root)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.8, 0.85, 0.8, 0.25)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_box(Vector3(0.8, 0.6, 0.7), Vector3(0, 1.55, 0), glass, false, root)
+	for side in [1.0, -1.0]:
+		var lb := Label3D.new()
+		lb.text = CART_WORDS[rng.randi() % CART_WORDS.size()]
+		lb.font_size = 56
+		lb.pixel_size = 0.005
+		lb.modulate = Color(0.55, 0.1, 0.08)
+		lb.outline_size = 0
+		lb.position = Vector3(0, 0.85, 0.56 * side)
+		lb.rotation.y = 0.0 if side > 0.0 else PI
+		root.add_child(lb)
+	_fit(root)
+
+
+## A red balloon on a string, tied to nothing, not drifting off.
+func _balloon(p: Vector3) -> void:
+	var root := Node3D.new()
+	var y := rng.randf_range(1.6, 2.6)
+	root.position = Vector3(p.x, y, p.z)
+	here.add_child(root)
+	_sphere(0.22, 0.5, Vector3.ZERO, m["balloon"], root).scale = Vector3(1, 1.1, 1)
+	_cyl(0.003, 0.003, y - 0.2, Vector3(0, -(y - 0.2) * 0.5 - 0.25, 0), m["iron"], false, root, 3)
+	bobbers.append([root, y, rng.randf() * TAU, 0.08])
+	_fit(root)
+
+
+## A painted board to put your face through: a clown, the face cut out.
+func _clown_board(i: int, w: Dictionary) -> void:
+	if not _wall_clear(i, w, 0.0, 1.6, 0.9):
+		return
+	_claim_wall(i, w, 0.0, 1.6, 0.9)
+	var n: Vector3 = w["n"]
+	var root := Node3D.new()
+	root.position = w["mid"] + n * 0.3
+	root.basis = Basis(Vector3.UP, atan2(n.x, n.z))
+	here.add_child(root)
+	_box(Vector3(1.4, 2.1, 0.05), Vector3(0, 1.05, 0), m["paint_y"], true, root)
+	_box(Vector3(0.9, 0.9, 0.01), Vector3(0, 0.75, 0.03), m["paint_b"], false, root)
+	for s in [-1.0, 1.0]:
+		_sphere(0.12, 0.24, Vector3(s * 0.22, 0.95, 0.05), m["paint_r"], root)
+		_sphere(0.17, 0.3, Vector3(s * 0.32, 1.62, 0.04), m["paint_r"], root)
+	var hole := _cyl(0.2, 0.2, 0.02, Vector3(0, 1.6, 0.03), _black_mat(), false, root, 14)
+	hole.rotation.x = PI * 0.5
+	hole.scale = Vector3(1, 1, 1.25)
+	_box(Vector3(0.4, 0.3, 0.01), Vector3(0, 2.0, 0.03), m["paint_r"], false, root)
+	_fit(root)
+
+
+## Popcorn boxes and tickets on the ground.
+func _litter(i: int) -> void:
+	var tickets := []
+	for k in rng.randi_range(6, 18):
+		tickets.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), _any(i) + Vector3(0, 0.012, 0)))
+	var tm := BoxMesh.new()
+	tm.size = Vector3(0.11, 0.004, 0.05)
+	_multi(tm, m["paint_r"], tickets)
+	for k in rng.randi_range(1, 4):
+		var bx := _box(Vector3(0.12, 0.16, 0.08), _any(i) + Vector3(0, 0.08, 0), m["paint_c"], false)
+		bx.rotation.y = rng.randf() * TAU
+		if rng.randf() < 0.6:
+			bx.rotation.z = PI * 0.5
+			bx.position.y = 0.04
+
+
+func _carnival_tick(delta: float) -> void:
+	var hi := clampf(G.fumes + G.trip * 0.7, 0.0, 1.0)
+	for tn in turners:
+		(tn[0] as Node3D).rotate_object_local(tn[1], delta * float(tn[2]) * (1.0 + hi * 0.6))
+	for g in gondolas:
+		(g[0] as Node3D).global_basis = (g[1] as Node3D).global_basis
+	for b in bobbers:
+		var nd: Node3D = b[0]
+		nd.position.y = float(b[1]) + sin(t * 1.6 + float(b[2])) * float(b[3])
+	for s in swingers:
+		(s[0] as Node3D).rotation.z = sin(t * 0.9 + float(s[1])) * 0.35
+	for sl in sliders:
+		var d: Node3D = sl[0]
+		d.position.x += delta * float(sl[2])
+		if d.position.x > float(sl[1]):
+			d.position.x -= float(sl[1]) * 2.0
+
+
+# ---------------------------------------------------------------- the house
+
+## An old house, shut up for years. Sober it is only that: dust sheets over the furniture, paper
+## coming off the walls, candles somebody keeps lighting, rain-dark windows and a storm outside.
+## High, the paper crawls with colour like everything else.
+var rockers: Array = []        # [node, phase, swing]: rocking chairs with nobody in them
+var pendulums: Array = []      # [node, phase]: the clocks
+var window_lights: Array = []  # moonlight through the windows; the lightning goes through them too
+var flash_t := 7.0             # seconds to the next lightning
+var flash := 0.0               # how lit the windows are right now, 0..1
+var thunder_t := -1.0          # seconds until the thunder after a flash
+var thunder: AudioStreamPlayer
+var tick_wav: AudioStreamWAV
+var rumble_wav: AudioStreamWAV
+
+
+func _decor_house(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var type: String = a["type"]
+	for w in _walls_of(i, 0.3):
+		_house_wainscot(w)
+	for q in plan.islands:
+		if q["area"] != i:
+			continue
+		match q["kind"]:
+			"sofa":
+				_sofa(q["rect"])
+			"table":
+				_dining_table(q["rect"])
+			"books":
+				_bookcase(q["rect"])
+			"bed":
+				_bed(q["rect"])
+	if plan.is_link(i):
+		for w in _walls_of(i, 2.5):
+			if rng.randf() < 0.45:
+				_portrait(w, rng.randf_range(-0.3, 0.3) * (w["len"] - 1.0), rng.randf_range(1.5, 1.8))
+		if rng.randf() < 0.2:
+			var ws := _walls_of(i, 1.5)
+			if not ws.is_empty():
+				_grandfather_clock(i, ws[rng.randi() % ws.size()])
+		return
+	var ws := _walls_of(i, 2.6)
+	ws.shuffle()
+	# windows first, so the big furniture keeps clear of them
+	var wins := 0
+	for w in ws:
+		if wins < (2 if type in ["parlor", "dining", "start", "library"] else 1) and rng.randf() < 0.7:
+			if _window(i, w):
+				wins += 1
+	ws.shuffle()
+	match type:
+		"parlor":
+			if not ws.is_empty():
+				_fireplace(i, ws[0])
+			if ws.size() > 1 and rng.randf() < 0.5:
+				_piano(i, ws[1])
+			if ws.size() > 2:
+				_grandfather_clock(i, ws[2])
+			for k in rng.randi_range(2, 4):
+				_armchair(i)
+			if rng.randf() < 0.5:
+				_rocking_chair(i)
+			_rug(i)
+		"dining":
+			if not ws.is_empty():
+				_sideboard(i, ws[0])
+			if ws.size() > 1 and rng.randf() < 0.5:
+				_fireplace(i, ws[1])
+			_rug(i)
+		"library":
+			if not ws.is_empty() and rng.randf() < 0.6:
+				_fireplace(i, ws[0])
+			for k in rng.randi_range(1, 2):
+				_armchair(i)
+		"bedroom":
+			if not ws.is_empty():
+				_wardrobe(i, ws[0])
+			if ws.size() > 1:
+				_dresser(i, ws[1])
+			_rocking_chair(i)
+			_rug(i)
+		"closet":
+			for k in rng.randi_range(1, 3):
+				_crate(i, rng.randf_range(0.5, 0.8), null)
+		_:
+			for k in rng.randi_range(1, 2):
+				_armchair(i)
+			if ws.size() > 0 and rng.randf() < 0.5:
+				_grandfather_clock(i, ws[0])
+	for w in _walls_of(i, 2.0):
+		if rng.randf() < 0.35:
+			_portrait(w, rng.randf_range(-0.3, 0.3) * (w["len"] - 1.0), rng.randf_range(1.6, 2.0))
+	if rng.randf() < 0.35:
+		var base := _wall_hug(i, 0.4)
+		for k in rng.randi_range(2, 5):   # the damp gets in
+			_shroom_model(base + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), rng.randf_range(0.4, 0.9))
+	_splat(_any(i))
+
+
+## Dark panelling to waist height with a rail along the top.
+func _house_wainscot(w: Dictionary) -> void:
+	var b := _box(Vector3(w["len"], 0.95, 0.025), w["mid"] + w["n"] * 0.0125 + Vector3(0, 0.475, 0), m["panel"])
+	b.rotation.y = atan2(w["n"].x, w["n"].z)
+	var rail := _box(Vector3(w["len"], 0.05, 0.05), w["mid"] + w["n"] * 0.025 + Vector3(0, 0.97, 0), m["panel"])
+	rail.rotation.y = b.rotation.y
+
+
+## A root standing on the floor against wall w, +Z out into the room.
+func _against(i: int, w: Dictionary, width: float, depth: float) -> Node3D:
+	var p = _wall_run(i, w, width, depth)
+	if p == null:
+		return null
+	var root := Node3D.new()
+	root.position = p - w["n"] * depth * 0.5
+	root.rotation.y = atan2(w["n"].x, w["n"].z)
+	here.add_child(root)
+	return root
+
+
+func _house_light(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	if a["type"] == "door":
+		return
+	var ws := _walls_of(i, 1.4)
+	ws.shuffle()
+	var want := 1 if plan.is_link(i) else clampi(roundi(a["main"].get_area() / 60.0), 2, 4)
+	if plan.is_link(i):
+		want = clampi(a["rects"].size(), 1, 3)
+	for k in mini(want, ws.size()):
+		_sconce(i, ws[k])
+	if a["type"] in ["parlor", "dining", "start", "exit"]:
+		_chandelier(i)
+
+
+## A brass sconce with a candle, a little flickering pool of light.
+func _sconce(i: int, w: Dictionary) -> void:
+	var root := Node3D.new()
+	root.position = w["mid"] + Vector3(0, 1.85, 0)
+	root.rotation.y = atan2(w["n"].x, w["n"].z)
+	here.add_child(root)
+	_box(Vector3(0.1, 0.22, 0.02), Vector3(0, 0, 0.01), m["brass"], false, root)
+	_box(Vector3(0.03, 0.03, 0.16), Vector3(0, -0.05, 0.09), m["brass"], false, root)
+	_cyl(0.05, 0.03, 0.03, Vector3(0, -0.04, 0.17), m["brass"], false, root, 8)
+	_cyl(0.018, 0.018, 0.12, Vector3(0, 0.03, 0.17), m["wax"], false, root, 6)
+	_sphere(0.014, 0.04, Vector3(0, 0.11, 0.17), m["flame"], root)
+	_fit(root)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.62, 0.3)
+	l.position = Vector3(0, 0.15, 0.4)
+	l.omni_range = 6.5
+	l.shadow_enabled = rng.randf() < 0.5
+	l.light_energy = 1.3
+	l.set_meta("base", 1.3)
+	root.add_child(l)
+	fire_lights.append(l)
+	_reserve(i, _rect_at(w["mid"] + w["n"] * 0.3, 0.3))   # no wardrobe in front of it
+
+
+## Hanging candles over the middle of the room.
+func _chandelier(i: int) -> void:
+	var h: float = plan.areas[i]["h"]
+	var c := area_center(i)
+	var y := minf(h - 0.9, 2.9)
+	var root := Node3D.new()
+	root.position = c + Vector3(0, y, 0)
+	here.add_child(root)
+	_cyl(0.01, 0.01, h - y, Vector3(0, (h - y) * 0.5, 0), m["iron"], false, root, 4)
+	_cyl(0.06, 0.03, 0.3, Vector3.ZERO, m["brass"], false, root, 8)
+	for k in 6:
+		var an := k * TAU / 6.0
+		var at := Vector3(sin(an), 0, cos(an)) * 0.42
+		var arm := _cyl(0.012, 0.012, 0.44, at * 0.5 + Vector3(0, -0.05, 0), m["brass"], false, root, 4)
+		arm.rotation = Vector3(0, an, PI * 0.5)
+		_cyl(0.016, 0.016, 0.1, at + Vector3(0, 0.0, 0), m["wax"], false, root, 6)
+		if rng.randf() < 0.8:
+			_sphere(0.013, 0.035, at + Vector3(0, 0.07, 0), m["flame"], root)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.6, 0.3)
+	l.light_energy = 2.4
+	l.omni_range = 10.0
+	l.shadow_enabled = true
+	l.position = Vector3(0, -0.2, 0)
+	l.set_meta("base", 2.4)
+	root.add_child(l)
+	fire_lights.append(l)
+
+
+## A tall sash window, black night beyond it and rain on it, curtains half drawn. Lightning lights it up.
+func _window(i: int, w: Dictionary) -> bool:
+	var off: float = rng.randf_range(-0.3, 0.3) * (w["len"] - 2.0)
+	var at: Vector3 = w["mid"] + w["along"] * off
+	var front: Rect2 = _rect_at(at + w["n"] * 0.35, 0.6)
+	if blocked.has(i):
+		for r in blocked[i]:
+			if r.intersects(front):
+				return false
+	_reserve(i, front)
+	var root := Node3D.new()
+	root.position = at
+	root.rotation.y = atan2(w["n"].x, w["n"].z)
+	here.add_child(root)
+	_box(Vector3(1.0, 1.5, 0.02), Vector3(0, 1.75, 0.01), m["pane"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.08, 1.6, 0.08), Vector3(s * 0.54, 1.75, 0.04), m["panel"], false, root)
+		var cur := _box(Vector3(0.38, 2.5, 0.06), Vector3(s * 0.66, 1.55, 0.12), m["velvet"], false, root)
+		cur.rotation.z = s * -0.03
+	_box(Vector3(1.16, 0.08, 0.08), Vector3(0, 2.54, 0.04), m["panel"], false, root)
+	_box(Vector3(1.2, 0.05, 0.2), Vector3(0, 0.98, 0.1), m["panel"], false, root)   # the sill
+	_box(Vector3(1.0, 0.05, 0.04), Vector3(0, 1.75, 0.03), m["panel"], false, root)
+	_box(Vector3(0.04, 1.5, 0.04), Vector3(0, 1.75, 0.03), m["panel"], false, root)
+	_box(Vector3(1.6, 0.04, 0.04), Vector3(0, 2.82, 0.08), m["brass"], false, root)   # the curtain rod
+	_fit(root)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.55, 0.65, 1.0)
+	l.light_energy = 0.35
+	l.omni_range = 6.0
+	l.position = Vector3(0, 1.8, 0.9)
+	root.add_child(l)
+	window_lights.append(l)
+	return true
+
+
+## A painting in a heavy frame. Some of the faces have been scratched out.
+func _portrait(w: Dictionary, off: float, y: float) -> void:
+	var root := Node3D.new()
+	root.position = w["mid"] + w["along"] * off + w["n"] * 0.03 + Vector3(0, y, 0)
+	root.rotation = Vector3(0, atan2(w["n"].x, w["n"].z), rng.randf_range(-0.05, 0.05))
+	here.add_child(root)
+	var big := rng.randf_range(0.8, 1.2)
+	root.scale = Vector3.ONE * big
+	_box(Vector3(0.72, 0.92, 0.06), Vector3.ZERO, m["gilt"], false, root)
+	var bg := Color.from_hsv(rng.randf_range(0.02, 0.12), 0.5, 0.09)
+	_box(Vector3(0.58, 0.78, 0.01), Vector3(0, 0, 0.032), G.neon_mat(bg, Color.from_hsv(rng.randf(), 0.8, 1.0), 0.3, 0.0, 1.0, 0.9, 1.0), false, root)
+	var coat := G.neon_mat(Color(0.05, 0.04, 0.04), Color(0.6, 0.2, 1.0), 0.3, 0.0, 1.0, 0.9, 1.0)
+	var shoulders := _sphere(0.24, 0.3, Vector3(0, -0.36, 0.035), coat, root, true)
+	shoulders.scale = Vector3(1, 1, 0.08)
+	var face := _sphere(0.1, 0.27, Vector3(0, 0.05, 0.038), m["skin"], root)
+	face.scale = Vector3(1, 1, 0.1)
+	if rng.randf() < 0.35:
+		for k in 5:
+			var cut := _box(Vector3(0.22, 0.012, 0.004), Vector3(rng.randf_range(-0.03, 0.03), 0.12 - k * 0.04, 0.05), _black(), false, root)
+			cut.rotation.z = rng.randf_range(-0.5, 0.5)
+	_fit(root)
+
+
+func _black() -> Material:
+	if not m.has("black"):
+		m["black"] = G.neon_mat(Color(0.02, 0.02, 0.02), Color(1.0, 0.1, 0.4), 0.1, 0.0, 1.0, 0.1, 0.4)
+	return m["black"]
+
+
+## Stone fireplace, a fire somebody lit, a mirror over the mantel gone dark.
+func _fireplace(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 2.0, 0.9)
+	if root == null:
+		return
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.36, 1.15, 0.5), Vector3(s * 0.72, 0.575, 0.25), m["stone"], false, root)
+	_box(Vector3(1.8, 0.22, 0.45), Vector3(0, 1.04, 0.225), m["stone"], false, root)
+	_box(Vector3(2.0, 0.08, 0.6), Vector3(0, 1.19, 0.3), m["panel"], false, root)   # the mantel
+	_box(Vector3(1.08, 0.93, 0.08), Vector3(0, 0.465, 0.04), _black(), false, root)
+	_box(Vector3(2.0, 0.05, 0.9), Vector3(0, 0.025, 0.45), m["stone"], false, root)   # the hearth
+	for k in 3:
+		var lg := _cyl(0.06, 0.07, 0.7, Vector3(rng.randf_range(-0.1, 0.1), 0.12 + k * 0.06, 0.28), m["wood"], false, root, 6)
+		lg.rotation = Vector3(0, rng.randf_range(-0.5, 0.5), PI * 0.5)
+	_sphere(0.28, 0.2, Vector3(0, 0.1, 0.28), G.emat(Color(1.0, 0.4, 0.1), 3.0), root)
+	for s in [-1.0, 1.0]:
+		_cyl(0.04, 0.05, 0.28, Vector3(s * 0.75, 1.37, 0.3), m["brass"], false, root, 8)
+		_cyl(0.018, 0.018, 0.14, Vector3(s * 0.75, 1.58, 0.3), m["wax"], false, root, 6)
+	var mir := _box(Vector3(0.9, 0.7, 0.04), Vector3(0, 1.8, 0.05), m["mirror"], false, root)
+	mir.rotation.x = -0.06
+	_box(Vector3(1.0, 0.8, 0.03), Vector3(0, 1.8, 0.03), m["gilt"], false, root)
+	_fit(root)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.5, 0.2)
+	l.light_energy = 2.6
+	l.omni_range = 9.0
+	l.shadow_enabled = true
+	l.position = Vector3(0, 0.6, 0.9)
+	l.set_meta("base", 2.6)
+	root.add_child(l)
+	fire_lights.append(l)
+
+
+func _grandfather_clock(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 0.7, 0.5)
+	if root == null:
+		return
+	_box(Vector3(0.5, 1.5, 0.36), Vector3(0, 0.75, 0.18), m["panel"], false, root)
+	_box(Vector3(0.58, 0.55, 0.4), Vector3(0, 1.77, 0.2), m["panel"], false, root)
+	_box(Vector3(0.64, 0.08, 0.44), Vector3(0, 2.08, 0.2), m["panel"], false, root)
+	var face := _cyl(0.19, 0.19, 0.02, Vector3(0, 1.8, 0.41), m["dial"], false, root, 20)
+	face.rotation.x = PI * 0.5
+	for hand in [[0.14, rng.randf() * TAU], [0.1, rng.randf() * TAU]]:
+		var hd := Node3D.new()
+		hd.position = Vector3(0, 1.8, 0.425)
+		hd.rotation.z = hand[1]
+		root.add_child(hd)
+		_box(Vector3(0.012, hand[0], 0.004), Vector3(0, hand[0] * 0.5, 0), _black(), false, hd)
+	_box(Vector3(0.3, 1.0, 0.01), Vector3(0, 0.85, 0.365), m["pane"], false, root)
+	var pend := Node3D.new()
+	pend.position = Vector3(0, 1.3, 0.3)
+	root.add_child(pend)
+	_box(Vector3(0.01, 0.6, 0.01), Vector3(0, -0.3, 0), m["brass"], false, pend)
+	_cyl(0.07, 0.07, 0.015, Vector3(0, -0.62, 0), m["brass"], false, pend, 12).rotation.x = PI * 0.5
+	pendulums.append([pend, rng.randf() * TAU])
+	_fit(root)
+	var tick := AudioStreamPlayer3D.new()
+	tick.stream = _tick_wav()
+	tick.unit_size = 2.5
+	tick.max_distance = 14.0
+	tick.volume_db = -10.0
+	tick.position = Vector3(0, 1.6, 0.4)
+	tick.autoplay = true
+	root.add_child(tick)
+
+
+func _wardrobe(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 1.3, 0.65)
+	if root == null:
+		return
+	_box(Vector3(1.2, 2.05, 0.6), Vector3(0, 1.1, 0.3), m["panel"], false, root)
+	_box(Vector3(1.3, 0.1, 0.66), Vector3(0, 2.17, 0.33), m["panel"], false, root)
+	_box(Vector3(1.24, 0.08, 0.62), Vector3(0, 0.04, 0.31), m["panel"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.54, 1.7, 0.02), Vector3(s * 0.29, 1.15, 0.61), m["wood"], false, root)
+		_sphere(0.02, 0.04, Vector3(s * 0.04, 1.15, 0.63), m["brass"], root)
+	_fit(root)
+
+
+## A chest of drawers with a tilting mirror on it.
+func _dresser(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 1.3, 0.55)
+	if root == null:
+		return
+	_box(Vector3(1.2, 0.85, 0.5), Vector3(0, 0.45, 0.25), m["panel"], false, root)
+	for k in 3:
+		_box(Vector3(1.1, 0.22, 0.02), Vector3(0, 0.2 + k * 0.26, 0.51), m["wood"], false, root)
+	_box(Vector3(1.26, 0.04, 0.54), Vector3(0, 0.89, 0.25), m["wood"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.04, 0.9, 0.04), Vector3(s * 0.4, 1.35, 0.12), m["wood"], false, root)
+	var mr := _box(Vector3(0.7, 0.8, 0.03), Vector3(0, 1.4, 0.12), m["mirror"], false, root)
+	mr.rotation.x = -0.12
+	_cyl(0.035, 0.045, 0.16, Vector3(0.45, 0.99, 0.3), m["brass"], false, root, 8)
+	_fit(root)
+
+
+func _sideboard(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 2.1, 0.55)
+	if root == null:
+		return
+	_box(Vector3(2.0, 0.9, 0.5), Vector3(0, 0.47, 0.25), m["panel"], false, root)
+	_box(Vector3(2.06, 0.04, 0.54), Vector3(0, 0.94, 0.25), m["wood"], false, root)
+	for x in [-0.66, 0.0, 0.66]:
+		_box(Vector3(0.6, 0.6, 0.02), Vector3(x, 0.45, 0.51), m["wood"], false, root)
+	_candelabra(root, Vector3(-0.6, 0.96, 0.25), false)
+	for k in 3:
+		var pl := _cyl(0.13, 0.13, 0.02, Vector3(0.2 + k * 0.03, 1.0 + k * 0.02, 0.25), m["china"], false, root, 14)
+		pl.rotation.x = -1.3   # plates stood up against the wall
+		pl.position.z = 0.1
+	_fit(root)
+
+
+func _piano(i: int, w: Dictionary) -> void:
+	var root := _against(i, w, 1.6, 1.1)
+	if root == null:
+		return
+	_box(Vector3(1.5, 1.25, 0.55), Vector3(0, 0.63, 0.28), m["piano"], false, root)
+	_box(Vector3(1.5, 0.1, 0.28), Vector3(0, 0.74, 0.69), m["piano"], false, root)
+	_box(Vector3(1.38, 0.03, 0.15), Vector3(0, 0.8, 0.72), m["china"], false, root)
+	for x in [-0.7, 0.7]:
+		_box(Vector3(0.06, 0.72, 0.06), Vector3(x, 0.36, 0.78), m["piano"], false, root)
+	_box(Vector3(0.5, 0.33, 0.02), Vector3(0, 1.0, 0.56), m["paper"], false, root).rotation.x = -0.2
+	# the stool, pushed back as if someone just got up
+	_box(Vector3(0.7, 0.06, 0.36), Vector3(0.1, 0.5, 1.05), m["velvet"], false, root)
+	for x in [-0.28, 0.48]:
+		for z in [0.9, 1.2]:
+			_box(Vector3(0.04, 0.47, 0.04), Vector3(x, 0.235, z), m["piano"], false, root)
+	_fit(root)
+
+
+## A dust sheet over a chair or a sofa: the shape of the thing underneath, with the cloth hanging off it.
+func _sheeted(root: Node3D, wide: float, mat: Material) -> void:
+	_box(Vector3(wide, 0.44, 0.8), Vector3(0, 0.22, 0.05), mat, false, root)
+	_box(Vector3(wide, 0.55, 0.2), Vector3(0, 0.7, -0.27), mat, false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0.18, 0.62, 0.8), Vector3(s * (wide * 0.5 - 0.06), 0.31, 0.05), mat, false, root)
+	if mat == m["sheet"]:
+		for s in [-1.0, 1.0]:
+			var drape := _box(Vector3(wide + 0.1, 0.5, 0.03), Vector3(0, 0.24, s * 0.46 + 0.05), mat, false, root)
+			drape.rotation.x = s * 0.08
+		var top := _sphere(0.5, 0.3, Vector3(0, 0.95, -0.25), mat, root, true)
+		top.scale = Vector3(wide * 1.05, 0.6, 0.45)
+
+
+func _sofa(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.2
+	var root := _long(r, Vector3(l, 1.0, 0.9))
+	root.rotation.y += PI if rng.randf() < 0.5 else 0.0
+	_sheeted(root, l, m["sheet"] if rng.randf() < 0.7 else m["velvet"])
+	_fit(root)
+
+
+func _armchair(i: int) -> void:
+	var spot = _spot(i, 0.6)
+	if spot == null:
+		return
+	_solid(spot, Vector2(0.5, 0.5))
+	var root := Node3D.new()
+	root.position = spot
+	root.rotation.y = rng.randf() * TAU
+	here.add_child(root)
+	_sheeted(root, 0.9, m["sheet"] if rng.randf() < 0.75 else m["velvet"])
+	_fit(root)
+
+
+func _rocking_chair(i: int) -> void:
+	var spot = _spot(i, 0.6)
+	if spot == null:
+		return
+	_solid(spot, Vector2(0.45, 0.5))
+	var root := Node3D.new()
+	root.position = spot
+	root.rotation.y = rng.randf() * TAU
+	here.add_child(root)
+	var rock := Node3D.new()
+	root.add_child(rock)
+	for x in [-0.24, 0.24]:
+		for k in 5:   # the runner, a shallow curve
+			var z := -0.4 + k * 0.2
+			var seg := _box(Vector3(0.04, 0.04, 0.22), Vector3(x, 0.02 + z * z * 0.18, z), m["wood"], false, rock)
+			seg.rotation.x = -z * 0.36
+		for z in [-0.18, 0.2]:
+			_box(Vector3(0.04, 0.42, 0.04), Vector3(x, 0.25, z), m["wood"], false, rock)
+		_box(Vector3(0.04, 0.04, 0.5), Vector3(x, 0.66, 0.02), m["wood"], false, rock)   # arms
+	_box(Vector3(0.5, 0.05, 0.46), Vector3(0, 0.46, 0.02), m["wood"], false, rock)
+	var back := Node3D.new()
+	back.position = Vector3(0, 0.46, -0.2)
+	back.rotation.x = -0.25
+	rock.add_child(back)
+	for x in [-0.22, -0.11, 0.0, 0.11, 0.22]:
+		_box(Vector3(0.03, 0.75, 0.03), Vector3(x, 0.38, 0), m["wood"], false, back)
+	_box(Vector3(0.5, 0.08, 0.04), Vector3(0, 0.78, 0), m["wood"], false, back)
+	rockers.append([rock, rng.randf() * TAU, rng.randf_range(0.06, 0.12)])
+	_fit(root)
+
+
+## A long table laid for a dinner nobody ate.
+func _dining_table(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.3
+	var root := _long(r, Vector3(l, 0.8, 1.2))
+	_box(Vector3(l, 0.06, 1.2), Vector3(0, 0.76, 0), m["wood"], false, root)
+	_box(Vector3(l + 0.06, 0.01, 1.26), Vector3(0, 0.795, 0), m["cloth"], false, root)
+	for s in [-1.0, 1.0]:
+		_box(Vector3(l + 0.06, 0.28, 0.01), Vector3(0, 0.66, s * 0.63), m["cloth"], false, root)
+	for x in [-l * 0.5 + 0.12, l * 0.5 - 0.12]:
+		for z in [-0.5, 0.5]:
+			_box(Vector3(0.08, 0.73, 0.08), Vector3(x, 0.365, z), m["wood"], false, root)
+	var n := int(l / 0.75)
+	for k in n:
+		var x := (k - (n - 1) * 0.5) * 0.75
+		for s in [-1.0, 1.0]:
+			if rng.randf() < 0.85:
+				var ch := Node3D.new()
+				ch.position = Vector3(x, 0, s * 0.82 + rng.randf_range(-0.05, 0.12) * s)
+				ch.rotation.y = (0.0 if s < 0 else PI) + rng.randf_range(-0.15, 0.15)   # facing the table
+				root.add_child(ch)
+				_chair(ch, rng.randf() < 0.06)
+			_cyl(0.13, 0.11, 0.02, Vector3(x, 0.81, s * 0.38), m["china"], false, root, 14)
+			if rng.randf() < 0.5:
+				_cyl(0.035, 0.025, 0.16, Vector3(x + 0.2, 0.88, s * 0.3), m["glass"], false, root, 8)
+	_candelabra(root, Vector3(0, 0.8, 0), true)
+	if l > 3.0:
+		var dome := _sphere(0.22, 0.2, Vector3(l * 0.25, 0.8, 0), m["brass"], root, true)
+		dome.scale = Vector3(1.2, 1.0, 1.0)
+	_fit(root)
+
+
+func _chair(root: Node3D, fallen: bool) -> void:
+	var c := Node3D.new()
+	root.add_child(c)
+	if fallen:
+		c.rotation.x = -PI * 0.5
+		c.position = Vector3(0, 0.03, 0.4)
+	_box(Vector3(0.44, 0.05, 0.42), Vector3(0, 0.46, 0), m["wood"], false, c)
+	_box(Vector3(0.44, 0.55, 0.05), Vector3(0, 0.76, -0.2), m["panel"], false, c)
+	for x in [-0.19, 0.19]:
+		for z in [-0.18, 0.18]:
+			_box(Vector3(0.04, 0.44, 0.04), Vector3(x, 0.22, z), m["wood"], false, c)
+
+
+func _candelabra(root: Node3D, at: Vector3, lit: bool) -> void:
+	_cyl(0.07, 0.09, 0.03, at + Vector3(0, 0.015, 0), m["brass"], false, root, 10)
+	_cyl(0.015, 0.015, 0.3, at + Vector3(0, 0.17, 0), m["brass"], false, root, 6)
+	_box(Vector3(0.32, 0.02, 0.02), at + Vector3(0, 0.3, 0), m["brass"], false, root)
+	for x in [-0.15, 0.0, 0.15]:
+		_cyl(0.016, 0.016, 0.12, at + Vector3(x, 0.37, 0), m["wax"], false, root, 6)
+		if lit and rng.randf() < 0.85:
+			_sphere(0.013, 0.035, at + Vector3(x, 0.45, 0), m["flame"], root)
+	if lit:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.6, 0.3)
+		l.light_energy = 1.4
+		l.omni_range = 5.5
+		l.position = at + Vector3(0, 0.5, 0)
+		l.set_meta("base", 1.4)
+		root.add_child(l)
+		fire_lights.append(l)
+
+
+## A bookcase, books both sides (the library's rows stand out in the room).
+func _bookcase(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.1
+	var root := _long(r, Vector3(l, 2.4, 0.9))
+	var hgt := 2.4
+	_box(Vector3(l, hgt, 0.04), Vector3(0, hgt * 0.5, 0), m["panel"], false, root)
+	for e in [-1.0, 1.0]:
+		_box(Vector3(0.05, hgt, 0.9), Vector3(e * (l * 0.5 - 0.025), hgt * 0.5, 0), m["panel"], false, root)
+	_box(Vector3(l + 0.06, 0.06, 0.96), Vector3(0, hgt + 0.03, 0), m["panel"], false, root)
+	var shelves := [0.08, 0.55, 1.02, 1.49, 1.96]
+	for y in shelves:
+		_box(Vector3(l - 0.1, 0.03, 0.88), Vector3(0, y, 0), m["wood"], false, root)
+	_fit(root)
+	# the books: inside the case, so they don't need their own collision
+	var bk := BoxMesh.new()
+	bk.size = Vector3.ONE
+	var groups := [[], [], [], []]
+	for y in shelves:
+		for side in [-1.0, 1.0]:
+			var x := -l * 0.5 + 0.08
+			while x < l * 0.5 - 0.1:
+				if rng.randf() < 0.1:
+					x += rng.randf_range(0.1, 0.35)   # a gap, a book lying flat
+					continue
+				var wdt := rng.randf_range(0.03, 0.07)
+				var bh := rng.randf_range(0.24, 0.38)
+				var lean := rng.randf_range(-0.12, 0.12) if rng.randf() < 0.2 else 0.0
+				var xf := Transform3D(Basis(Vector3.FORWARD, lean).scaled(Vector3(wdt, bh, rng.randf_range(0.2, 0.26))),
+						Vector3(x + wdt * 0.5, y + 0.015 + bh * 0.5, side * 0.3))
+				groups[rng.randi() % 4].append(root.transform * xf)
+				x += wdt + 0.004
+	for g in 4:
+		_multi(bk, m["book%d" % g], groups[g])
+
+
+func _bed(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.2
+	var root := _long(r, Vector3(l, 2.2, 1.6))
+	root.rotation.y += PI if rng.randf() < 0.5 else 0.0
+	var wd := 1.5
+	_box(Vector3(l, 0.3, wd), Vector3(0, 0.3, 0), m["panel"], false, root)
+	_box(Vector3(l - 0.1, 0.22, wd - 0.1), Vector3(0, 0.56, 0), m["cloth"], false, root)
+	var cover := _box(Vector3(l * 0.62, 0.1, wd - 0.04), Vector3(l * 0.17, 0.7, 0), m["sheet"], false, root)
+	cover.rotation.z = 0.02
+	for s in [-1.0, 1.0]:
+		var pw := _sphere(0.3, 0.2, Vector3(-l * 0.5 + 0.3, 0.72, s * 0.35), m["cloth"], root)
+		pw.scale = Vector3(1.0, 1.0, 1.3)
+	_box(Vector3(0.08, 1.2, wd), Vector3(-l * 0.5 + 0.04, 0.75, 0), m["panel"], false, root)
+	_box(Vector3(0.08, 0.6, wd), Vector3(l * 0.5 - 0.04, 0.45, 0), m["panel"], false, root)
+	for x in [-l * 0.5 + 0.05, l * 0.5 - 0.05]:
+		for z in [-wd * 0.5 + 0.05, wd * 0.5 - 0.05]:
+			_cyl(0.045, 0.045, 2.2, Vector3(x, 1.1, z), m["panel"], false, root, 8)
+	for z in [-wd * 0.5 + 0.05, wd * 0.5 - 0.05]:
+		_box(Vector3(l, 0.08, 0.06), Vector3(0, 2.2, z), m["panel"], false, root)
+	for x in [-l * 0.5 + 0.05, l * 0.5 - 0.05]:
+		_box(Vector3(0.06, 0.08, wd), Vector3(x, 2.2, 0), m["panel"], false, root)
+	# the curtains round it, half rotten, tied back at the foot
+	for z in [-wd * 0.5 + 0.06, wd * 0.5 - 0.06]:
+		_box(Vector3(l * 0.3, 1.7, 0.02), Vector3(-l * 0.32, 1.3, z), m["velvet"], false, root)
+		_box(Vector3(0.2, 1.7, 0.08), Vector3(l * 0.5 - 0.15, 1.3, z), m["velvet"], false, root)
+	_fit(root)
+
+
+## A worn rug in the middle of the room. Flat on the floor: you walk over it.
+func _rug(i: int) -> void:
+	var r: Rect2i = plan.areas[i]["main"]
+	var sz := Vector2(minf(r.size.x - 5, 6.0), minf(r.size.y - 5, 4.5))
+	if sz.x < 2.0 or sz.y < 2.0:
+		return
+	var c := area_center(i)
+	var base := G.neon_mat(Color(0.25, 0.06, 0.05), Color(1.0, 0.6, 0.15), 0.8, 0.0, 1.0, 0.9, 1.0)
+	base.set_shader_parameter("check", 0.5)
+	base.set_shader_parameter("check_color", Color(0.15, 0.04, 0.05))
+	_box(Vector3(sz.x, 0.008, sz.y), c + Vector3(0, 0.004, 0), base, false).rotation.y = rng.randf_range(-0.08, 0.08)
+
+
+func _tick_wav() -> AudioStreamWAV:
+	if tick_wav != null:
+		return tick_wav
+	var rate := 16000
+	var n := rate * 2   # tick ... tock ...
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for k in 2:
+		var f := 2600.0 if k == 0 else 2100.0
+		var i0 := k * rate
+		for j in int(0.05 * rate):
+			var tt := float(j) / rate
+			s[i0 + j] = (sin(TAU * f * tt) * 0.5 + randf_range(-0.5, 0.5)) * exp(-tt * 120.0) * 0.7
+	tick_wav = Sfx.wav(s, rate, true)
+	return tick_wav
+
+
+func _rumble_wav() -> AudioStreamWAV:
+	if rumble_wav != null:
+		return rumble_wav
+	var rate := 16000
+	var n := int(rate * 4.5)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	var lp2 := 0.0
+	for j in n:
+		var tt := float(j) / rate
+		lp += (randf_range(-1.0, 1.0) - lp) * 0.02
+		lp2 += (lp - lp2) * 0.05
+		var crack := randf_range(-1.0, 1.0) * exp(-tt * 9.0) * 0.12
+		var env := minf(1.0, tt * 6.0) * exp(-tt * 0.9) * (0.75 + 0.25 * sin(tt * 7.3) * sin(tt * 2.1))
+		s[j] = tanh((lp2 * 14.0 + crack) * env)
+	rumble_wav = Sfx.wav(s, rate, false)
+	return rumble_wav
+
+
+func _house_tick(delta: float) -> void:
+	var hi := clampf(G.fumes + G.trip * 0.7, 0.0, 1.0)
+	for r in rockers:
+		(r[0] as Node3D).rotation.x = sin(t * 1.3 + float(r[1])) * float(r[2]) * (1.0 + hi)
+	for p in pendulums:
+		(p[0] as Node3D).rotation.z = sin(t * PI + float(p[1])) * 0.12
+	# the storm: now and then lightning, two quick flashes, then the thunder rolls in
+	flash_t -= delta
+	if flash_t <= 0.0:
+		flash_t = rng.randf_range(9.0, 22.0)
+		flash = 1.0
+		thunder_t = rng.randf_range(0.6, 2.2)
+	var lit := flash
+	if flash > 0.0:
+		var age := 1.0 - flash
+		lit = flash if age < 0.08 or (age > 0.16 and age < 0.3) else flash * 0.15
+		flash = maxf(0.0, flash - delta * 1.6)
+	for l in window_lights:
+		(l as OmniLight3D).light_energy = 0.35 + lit * 9.0
+	(m["pane"] as StandardMaterial3D).emission_energy_multiplier = 0.25 + lit * 12.0
+	if thunder_t >= 0.0:
+		thunder_t -= delta
+		if thunder_t < 0.0:
+			if thunder == null:
+				thunder = AudioStreamPlayer.new()
+				thunder.stream = _rumble_wav()
+				add_child(thunder)
+			thunder.volume_db = rng.randf_range(-12.0, -5.0)
+			thunder.pitch_scale = rng.randf_range(0.8, 1.1)
+			thunder.play()
