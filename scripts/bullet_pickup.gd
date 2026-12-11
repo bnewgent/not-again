@@ -15,7 +15,7 @@ var checked := false
 func _ready() -> void:
 	add_to_group("bullet_pickup")
 	collision_layer = 8
-	collision_mask = 1
+	collision_mask = 1 | 16   # lands on what you see
 	mass = 0.2
 	continuous_cd = true
 	linear_damp = 0.6

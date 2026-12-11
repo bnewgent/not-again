@@ -169,14 +169,11 @@ func floor_title(n: int) -> String:
 		"club": "THE CLUB",
 		"carnival": "THE CARNIVAL",
 		"house": "THE OLD HOUSE",
-		"theater": "THE CINEMA (UNDER THE HOUSE)",
-		"woods": "THE WOODS (PAST THE CELLAR)",
+		"theater": "THE CINEMA",
+		"woods": "THE WOODS",
 		"cellar": "THE ROOT CELLAR",
 	}
-	var s: String = names[theme_for(n)]
-	if n > 5:
-		s += " (DEEPER)"
-	return "FLOOR %d  //  %s" % [n, s]
+	return "FLOOR %d  //  %s" % [n, names[theme_for(n)]]
 
 
 func neon_mat(base: Color, line: Color, grid := 2.0, base_line := 0.1, wobble := 1.0, grime := 0.5, rough := 0.85, metal := 0.0) -> ShaderMaterial:
@@ -202,7 +199,7 @@ func emat(col: Color, energy := 2.0) -> StandardMaterial3D:
 	return m
 
 
-func play(sname: String, pos = null, vol_db := 0.0, pitch := 1.0) -> void:
+func play(sname: String, pos = null, vol_db := 0.0, pitch := 1.0, bus := "Master") -> void:
 	if not sounds.has(sname):
 		return
 	if pos == null or main == null:
@@ -210,6 +207,7 @@ func play(sname: String, pos = null, vol_db := 0.0, pitch := 1.0) -> void:
 		p.stream = sounds[sname]
 		p.volume_db = vol_db
 		p.pitch_scale = pitch
+		p.bus = bus
 		add_child(p)
 		p.play()
 		p.finished.connect(p.queue_free)

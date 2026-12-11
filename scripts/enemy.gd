@@ -109,7 +109,7 @@ func _ready() -> void:
 	collision_layer = 4
 	# nothing bumps into each other: a pack would jam solid in a two-tile aisle.
 	# rats and roaches keep apart by steering instead (_spread)
-	collision_mask = 1
+	collision_mask = 1 | 32
 	model = Node3D.new()
 	add_child(model)
 	var mult := 1.0 + 0.12 * (G.floor_num - 1)
@@ -121,7 +121,7 @@ func _ready() -> void:
 		Kind.SHROOM:
 			_build_shroom()
 			hp = 60.0 * mult
-			collision_mask = 1
+			collision_mask = 1 | 32
 		Kind.ROACH:
 			_build_roach()
 			hp = 20.0 * mult
@@ -131,7 +131,7 @@ func _ready() -> void:
 		Kind.MOTH:
 			_build_moth()
 			hp = 60.0   # always one good shot
-			collision_mask = 1
+			collision_mask = 1 | 32
 			position.y = randf_range(1.9, 2.3)
 			roost = position
 		Kind.RACCOON:
@@ -861,7 +861,7 @@ func _measure_tight() -> void:
 	var from := global_position + Vector3(0, 0.4, 0)
 	for k in 8:
 		var d := Vector3(cos(k * TAU / 8.0), 0, sin(k * TAU / 8.0))
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + d * 7.0, 1))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + d * 7.0, 1 | 32))
 		total += from.distance_to(hit["position"]) if not hit.is_empty() else 7.0
 	tight = clampf((6.5 - total / 8.0) / 4.0, 0.0, 1.0)
 
@@ -1104,7 +1104,7 @@ func _watched(p) -> bool:
 	var cam: Camera3D = p.cam
 	for at in [global_position + Vector3(0, 1.1, 0), global_position + Vector3(0, 1.8, 0) + global_basis * Vector3(0, 0, -0.8)]:
 		if cam.is_position_in_frustum(at):
-			var q := PhysicsRayQueryParameters3D.create(cam.global_position, at, 1)
+			var q := PhysicsRayQueryParameters3D.create(cam.global_position, at, 1 | 16)
 			if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 				return true
 	return false
@@ -1192,12 +1192,12 @@ func _face(dir: Vector3) -> void:
 
 
 func _los(p) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, -0.1 if kind == Kind.MOTH else 0.8, 0), p.global_position + Vector3(0, 1.5, 0), 1)   # a moth is up at the ceiling already
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, -0.1 if kind == Kind.MOTH else 0.8, 0), p.global_position + Vector3(0, 1.5, 0), 1 | 16)   # a moth is up at the ceiling already
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func _los_to(at: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.6, 0), at + Vector3(0, 0.6, 0), 1)
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.6, 0), at + Vector3(0, 0.6, 0), 1 | 16)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 

@@ -745,9 +745,12 @@ func _door_frames() -> void:
 			var along := Vector3(absi(d.y), 0, absi(d.x))
 			var w := float(r.size.x if d.y != 0 else r.size.y)
 			var h: float = minf(hall["h"], plan.areas[i]["h"])
+			var fr := Node3D.new()
+			here.add_child(fr)
 			for s in [-1.0, 1.0]:
-				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"])
-			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"])
+				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"], false, fr)
+			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"], false, fr)
+			_fit(fr)
 
 
 ## The way on is marked, the way back isn't. A lit sign over every doorway you haven't been through
@@ -1702,18 +1705,38 @@ func _shape_box(size: Vector3) -> BoxShape3D:
 	return sh
 
 
-## Collision that matches what you see: one shape per visible part of the prop, nothing more.
-## Tiny bits (LEDs, screws) and wires are left out. A part that moves (spinners, bobbers, ducks...)
-## gets its own body under it, so its collision goes where it goes. Call once the prop is built.
+## Every prop gets two sets of collision.
+## Layer 16, SHOT: one exact shape per visible part, nothing more, for bullets and sight, so a shot
+## through a sliver of a gap goes through. Tiny bits (LEDs, screws) and wires are left out.
+## Layer 32, WALK: what you and the rats bump into, smoothed so nothing snags. Little things (cups,
+## books, candles, trim) aren't there at all, so the top of a table is flat to your feet. Posts and legs
+## are round. Everything else is the upright outline of the part with its corners cut off, and low parts
+## reach down to the floor so there is nothing to catch a foot under.
+## A part that moves (spinners, bobbers, ducks...) gets its own bodies under it, so its collision goes
+## where it goes. Call once the prop is built.
 func _fit(root: Node3D) -> void:
 	var moving := {}
 	for list in [spinners, sliders, bobbers, turners, swingers, gondolas, rockers, pendulums]:
 		for e in list:
 			moving[e[0]] = true
-	_fit_walk(root, root, Transform3D.IDENTITY, moving, [null])
+	var bodies := []
+	var body := _fit_body(root)
+	bodies.append(body)
+	_fit_walk(root, root, Transform3D.IDENTITY, moving, body, bodies)
+	for b in bodies:
+		_walk_build(b)
 
 
-func _fit_walk(n: Node, anchor: Node3D, xf: Transform3D, moving: Dictionary, body: Array) -> void:
+var t_walk := 0   # usec spent on walking shapes and on the exact fit, for the build timing in tests
+var t_fit := 0
+
+
+## [exact body or null, walk parts, anchor]
+func _fit_body(anchor: Node3D) -> Array:
+	return [null, [], anchor]
+
+
+func _fit_walk(n: Node, anchor: Node3D, xf: Transform3D, moving: Dictionary, body: Array, bodies: Array) -> void:
 	if n is CollisionObject3D:
 		return   # solid on its own already
 	if n is MeshInstance3D and not n.get_children().any(func(c): return c is CollisionObject3D):
@@ -1726,61 +1749,227 @@ func _fit_walk(n: Node, anchor: Node3D, xf: Transform3D, moving: Dictionary, bod
 		if not c is Node3D:
 			continue
 		if moving.has(c):
-			_fit_walk(c, c, Transform3D.IDENTITY, moving, [null])
+			var nb := _fit_body(c)
+			bodies.append(nb)
+			_fit_walk(c, c, Transform3D.IDENTITY, moving, nb, bodies)
 		else:
-			_fit_walk(c, anchor, xf * c.transform, moving, body)
+			_fit_walk(c, anchor, xf * c.transform, moving, body, bodies)
+
+
+## Parts of the same mesh turned the same way (every seat in a cinema, every log in a pile) share
+## their work and their shapes: only where they stand differs. Keyed by mesh and basis.
+var part_cache := {}
+
+
+## A mesh's corners, each once (get_faces gives every triangle's three). Kept per mesh.
+var mesh_points := {}
+
+
+func _mesh_points(mesh: Mesh) -> PackedVector3Array:
+	var id := mesh.get_instance_id()
+	if mesh_points.has(id):
+		return mesh_points[id]
+	# round primitives are read at 24 segments around for this: within 1% of the drawn surface, and a
+	# fraction of the points (a default sphere is 4000 triangles, and a hull of all of them is slow)
+	if mesh is CylinderMesh:
+		# a cylinder or a cone is its two rims and nothing else
+		var cm := mesh as CylinderMesh
+		var segs := mini(cm.radial_segments, 24)
+		var rim := PackedVector3Array()
+		for i in segs:
+			var an := TAU * i / segs
+			var dir := Vector3(cos(an), 0, sin(an))
+			if cm.top_radius > 0.0005:
+				rim.append(dir * cm.top_radius + Vector3(0, cm.height * 0.5, 0))
+			if cm.bottom_radius > 0.0005:
+				rim.append(dir * cm.bottom_radius - Vector3(0, cm.height * 0.5, 0))
+		if cm.top_radius <= 0.0005:
+			rim.append(Vector3(0, cm.height * 0.5, 0))
+		if cm.bottom_radius <= 0.0005:
+			rim.append(Vector3(0, -cm.height * 0.5, 0))
+		mesh_points[id] = rim
+		return rim
+	var src := mesh
+	if (mesh is SphereMesh or mesh is CylinderMesh or mesh is CapsuleMesh) and mesh.radial_segments > 24:
+		src = mesh.duplicate()
+		src.radial_segments = 24
+		src.rings = mini(src.rings, 12 if mesh is SphereMesh or mesh is CapsuleMesh else src.rings)
+	var seen := {}
+	var pts := PackedVector3Array()
+	for v in src.get_faces():
+		var k := v.snapped(Vector3.ONE * 0.002)
+		if not seen.has(k):
+			seen[k] = true
+			pts.append(v)
+	mesh_points[id] = pts
+	return pts
+
+
+func _part(mesh: Mesh, b: Basis) -> Dictionary:
+	var key := hash([mesh.get_instance_id(), b.x, b.y, b.z])
+	if part_cache.has(key):
+		return part_cache[key]
+	var info := {"key": key}
+	part_cache[key] = info
+	var sc := Vector3(b.x.length(), b.y.length(), b.z.length())
+	var ext := mesh.get_aabb().size * sc
+	var e := [ext.x, ext.y, ext.z]
+	e.sort()
+	info["skip"] = e[2] < 0.12 or e[1] < 0.015   # a speck or a wire
+	info["walk"] = e[2] >= 0.45   # anything smaller isn't there to walk into
+	if info["skip"]:
+		return info
+	var nx := b.x / sc.x
+	var ny := b.y / sc.y
+	var nz := b.z / sc.z
+	var square := absf(nx.dot(ny)) < 0.001 and absf(nx.dot(nz)) < 0.001 and absf(ny.dot(nz)) < 0.001 and b.determinant() > 0.0
+	info["basis"] = Basis(nx, ny, nz)
+	var cm := mesh as CylinderMesh
+	var sm := mesh as SphereMesh
+	# the part's own points, turned but not placed
+	var pts := PackedVector3Array()
+	if mesh is BoxMesh:
+		var h: Vector3 = (mesh as BoxMesh).size * 0.5
+		for k in 8:
+			pts.append(b * Vector3(h.x * (1 if k & 1 else -1), h.y * (1 if k & 2 else -1), h.z * (1 if k & 4 else -1)))
+	else:
+		for v in _mesh_points(mesh):
+			pts.append(b * v)
+	if square and mesh is BoxMesh:
+		info["shape"] = _shape_box((mesh as BoxMesh).size * sc)
+	elif square and cm != null and is_equal_approx(cm.top_radius, cm.bottom_radius) and is_equal_approx(sc.x, sc.z):
+		info["shape"] = _cyl_shape(cm.top_radius * sc.x, cm.height * sc.y)
+	elif square and sm != null and not sm.is_hemisphere and is_equal_approx(sm.height, sm.radius * 2.0) \
+			and is_equal_approx(sc.x, sc.y) and is_equal_approx(sc.x, sc.z):
+		var sp := SphereShape3D.new()
+		sp.radius = sm.radius * sc.x
+		info["shape"] = sp
+	else:
+		# anything else (cones, squashed lumps, tilted and stretched parts): the hull of its own vertices
+		var cv := ConvexPolygonShape3D.new()
+		cv.points = pts
+		info["shape"] = cv
+		info["basis"] = Basis()   # the points are turned already
+	if not info["walk"]:
+		return info
+	# the upright outline, for walking
+	var flat := PackedVector2Array()
+	var y0 := INF
+	var y1 := -INF
+	for w in pts:
+		flat.append(Vector2(w.x, w.z))
+		y0 = minf(y0, w.y)
+		y1 = maxf(y1, w.y)
+	var hull := Geometry2D.convex_hull(flat)
+	if hull.size() > 1 and hull[0].is_equal_approx(hull[hull.size() - 1]):
+		hull.remove_at(hull.size() - 1)
+	if hull.size() < 3:
+		info["walk"] = false
+		return info
+	# narrowest and widest across (rotating calipers, by brute force: hulls are small)
+	var narrow := INF
+	var wide := 0.0
+	for i in hull.size():
+		var ed: Vector2 = hull[(i + 1) % hull.size()] - hull[i]
+		if ed.length() < 1e-4:
+			continue
+		var nrm := Vector2(-ed.y, ed.x).normalized()
+		var lo := INF
+		var hi := -INF
+		for q in hull:
+			lo = minf(lo, q.dot(nrm))
+			hi = maxf(hi, q.dot(nrm))
+		narrow = minf(narrow, hi - lo)
+		for q in hull:
+			wide = maxf(wide, q.distance_to(hull[i]))
+	var c := Vector2.ZERO
+	for q in hull:
+		c += q
+	info.merge({"hull": hull, "y0": y0, "y1": y1, "narrow": narrow, "wide": wide, "centre": c / hull.size()})
+	return info
 
 
 func _fit_mesh(mesh: Mesh, xf: Transform3D, anchor: Node3D, body: Array) -> void:
 	if mesh == null or mesh is QuadMesh or mesh is PlaneMesh:
 		return
-	var b := xf.basis
-	var sc := Vector3(b.x.length(), b.y.length(), b.z.length())
-	var ext := mesh.get_aabb().size * sc
-	var e := [ext.x, ext.y, ext.z]
-	e.sort()
-	if e[2] < 0.12 or e[1] < 0.015:
-		return   # a speck or a wire
+	var tf := Time.get_ticks_usec()
+	var info := _part(mesh, xf.basis)
+	if info["skip"]:
+		return
 	if body[0] == null:
-		var sb := StaticBody3D.new()
-		sb.collision_layer = 1
+		var sb := StaticBody3D.new()   # goes into the tree once it's full (_walk_build): adding shapes one by one to a body that's in already is slow
+		sb.collision_layer = 16   # SHOT
 		sb.collision_mask = 0
-		anchor.add_child(sb)
 		body[0] = sb
 	var cs := CollisionShape3D.new()
-	var nx := b.x / sc.x
-	var ny := b.y / sc.y
-	var nz := b.z / sc.z
-	var square := absf(nx.dot(ny)) < 0.001 and absf(nx.dot(nz)) < 0.001 and absf(ny.dot(nz)) < 0.001 and b.determinant() > 0.0
-	var rb := Transform3D(Basis(nx, ny, nz), xf.origin)
-	var cm := mesh as CylinderMesh
-	var sm := mesh as SphereMesh
-	if square and mesh is BoxMesh:
-		cs.shape = _shape_box((mesh as BoxMesh).size * sc)
-		cs.transform = rb
-	elif square and cm != null and is_equal_approx(cm.top_radius, cm.bottom_radius) and is_equal_approx(sc.x, sc.z):
-		cs.shape = _cyl_shape(cm.top_radius * sc.x, cm.height * sc.y)
-		cs.transform = rb
-	elif square and sm != null and not sm.is_hemisphere and is_equal_approx(sm.height, sm.radius * 2.0) \
-			and is_equal_approx(sc.x, sc.y) and is_equal_approx(sc.x, sc.z):
-		var sp := SphereShape3D.new()
-		sp.radius = sm.radius * sc.x
-		cs.shape = sp
-		cs.transform = rb
-	else:
-		# anything else (cones, squashed lumps, tilted and stretched parts): the hull of its own vertices
-		var seen := {}
-		var pts := PackedVector3Array()
-		for v in mesh.get_faces():
-			var w: Vector3 = xf * v
-			var key := w.snapped(Vector3.ONE * 0.002)
-			if not seen.has(key):
-				seen[key] = true
-				pts.append(w)
-		var cv := ConvexPolygonShape3D.new()
-		cv.points = pts
-		cs.shape = cv
+	cs.shape = info["shape"]
+	cs.transform = Transform3D(info["basis"], xf.origin)
 	body[0].add_child(cs)
+	if info["walk"]:
+		body[1].append([info, xf.origin])
+	t_fit += Time.get_ticks_usec() - tf
+
+
+## Build the walking shapes of a body from the parts noted for it.
+var walk_cache := {}
+
+
+func _walk_build(body: Array) -> void:
+	if body[0] != null and not (body[0] as Node).is_inside_tree():
+		(body[2] as Node3D).add_child(body[0])
+	var parts: Array = body[1]
+	if parts.is_empty():
+		return
+	var tw := Time.get_ticks_usec()
+	var floor_y := INF
+	for pt in parts:
+		floor_y = minf(floor_y, pt[0]["y0"] + pt[1].y)
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 32   # WALK
+	sb.collision_mask = 0
+	for pt in parts:
+		var info: Dictionary = pt[0]
+		var at: Vector3 = pt[1]
+		var narrow: float = info["narrow"]
+		var y1: float = info["y1"]
+		var y0: float = info["y0"]
+		if narrow < 0.1 and y1 - y0 < 1.2:
+			continue   # trim, drapes, boards, frames on the wall: something to see and shoot, not to trip on
+		if y0 + at.y - floor_y < 0.9:
+			y0 = floor_y - at.y   # low parts go down to the floor: nothing under them to catch on
+		var key := hash([info["key"], snappedf(y0, 0.01), snappedf(y1, 0.01)])
+		var cs := CollisionShape3D.new()
+		var round_ := float(info["wide"]) < 0.35
+		if not walk_cache.has(key):
+			if round_:
+				# a post or a leg: round, so you slide off it
+				walk_cache[key] = _cyl_shape(maxf(narrow * 0.5, 0.03), y1 - y0)
+			else:
+				# the outline with every corner cut, stood straight up
+				var hull: PackedVector2Array = info["hull"]
+				var cut := minf(0.12, narrow * 0.3)
+				var pts := PackedVector3Array()
+				var n := hull.size()
+				for i in n:
+					var p0: Vector2 = hull[i]
+					var prev: Vector2 = hull[(i - 1 + n) % n]
+					var next: Vector2 = hull[(i + 1) % n]
+					var d := minf(cut, minf(p0.distance_to(prev), p0.distance_to(next)) * 0.45)
+					for q in [p0 + (prev - p0).normalized() * d, p0 + (next - p0).normalized() * d]:
+						pts.append(Vector3(q.x, y0, q.y))
+						pts.append(Vector3(q.x, y1, q.y))
+				var cv := ConvexPolygonShape3D.new()
+				cv.points = pts
+				walk_cache[key] = cv
+		cs.shape = walk_cache[key]
+		if round_:
+			var c: Vector2 = info["centre"]
+			cs.position = at + Vector3(c.x, (y0 + y1) * 0.5, c.y)
+		else:
+			cs.position = at
+		sb.add_child(cs)
+	(body[2] as Node3D).add_child(sb)
+	t_walk += Time.get_ticks_usec() - tw
 
 
 func _decor_theater(i: int) -> void:
@@ -2001,7 +2190,7 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 ## somewhere. High, it turns into the mushroom grove from the boss picture: trunks glow violet and
 ## cyan, the brush lights up green, and the creek runs with paint.
 var wx := {}   # batches for the area being dressed: key -> [mesh, material, transforms, shadow]
-var bush_body := [null]   # the body the lumps of the bush being built go into
+var bush_body := []   # the body the lumps of the bush being built go into (see _fit_body)
 
 
 func _wpush(key: String, xf: Transform3D, shadow := true) -> void:
@@ -2091,14 +2280,11 @@ func _wtrunk(p: Vector3, r: float, hgt: float, collide := false) -> void:
 	# flared roots
 	_wpush(key, Transform3D(b * Basis.from_scale(Vector3(r * 1.7, 0.9, r * 1.7)), p + Vector3(0, 0.3, 0)))
 	if collide:
-		var sb := StaticBody3D.new()
-		sb.collision_layer = 1
-		sb.collision_mask = 0
-		here.add_child(sb)
-		var body := [sb]
+		var body := _fit_body(here)
 		for k in 2:
 			var xf: Transform3D = wx[key][2][-1 - k]
 			_fit_mesh(kit["bark"], xf, here, body)
+		_walk_build(body)
 
 
 ## A clump of brush: s wide, hgt tall.
@@ -2113,6 +2299,8 @@ func _wbush(p: Vector3, s: float, hgt: float, shadow := true, collide := false) 
 		var xf := Transform3D(b * Basis.from_scale(Vector3(s * 1.5 * e, hh * 1.1, s * 1.3 * e)), p + off + Vector3(0, hh * 0.42 + (hgt - hh) * 0.6, 0))
 		_wpush(key, xf, shadow)
 		if collide:
+			if bush_body.is_empty():
+				bush_body = _fit_body(here)
 			_fit_mesh(kit["leaf"], xf, here, bush_body)
 
 
@@ -2170,7 +2358,9 @@ func _decor_woods(i: int) -> void:
 				for x in range(r.position.x, r.end.x):
 					for y in range(r.position.y, r.end.y):
 						_wbush(Vector3(x + 0.5, 0, y + 0.5), rng.randf_range(0.75, 1.0), rng.randf_range(1.8, 2.4), true, true)
-				bush_body = [null]
+				if not bush_body.is_empty():
+					_walk_build(bush_body)
+				bush_body = []
 			"log":
 				_log(r)
 			"giant":
@@ -3038,7 +3228,7 @@ func _club_tick(delta: float) -> void:
 			var hn: Node3D = hd
 			var from := hn.global_position
 			var dir := hn.global_basis.z.normalized()
-			var q := PhysicsRayQueryParameters3D.create(from, from + dir * 30.0, 1)
+			var q := PhysicsRayQueryParameters3D.create(from, from + dir * 30.0, 1 | 16)
 			var res := space.intersect_ray(q)
 			hn.scale = Vector3(1, 1, (from.distance_to(res["position"]) if not res.is_empty() else 30.0))
 	for fg in floor_glows:
@@ -3938,10 +4128,13 @@ func _decor_house(i: int) -> void:
 
 ## Dark panelling to waist height with a rail along the top.
 func _house_wainscot(w: Dictionary) -> void:
-	var b := _box(Vector3(w["len"], 0.95, 0.025), w["mid"] + w["n"] * 0.0125 + Vector3(0, 0.475, 0), m["panel"])
+	var root := Node3D.new()   # shootable, but too thin to walk into (see _fit)
+	here.add_child(root)
+	var b := _box(Vector3(w["len"], 0.95, 0.025), w["mid"] + w["n"] * 0.0125 + Vector3(0, 0.475, 0), m["panel"], false, root)
 	b.rotation.y = atan2(w["n"].x, w["n"].z)
-	var rail := _box(Vector3(w["len"], 0.05, 0.05), w["mid"] + w["n"] * 0.025 + Vector3(0, 0.97, 0), m["panel"])
+	var rail := _box(Vector3(w["len"], 0.05, 0.05), w["mid"] + w["n"] * 0.025 + Vector3(0, 0.97, 0), m["panel"], false, root)
 	rail.rotation.y = b.rotation.y
+	_fit(root)
 
 
 ## A root standing on the floor against wall w, +Z out into the room.
@@ -4238,6 +4431,7 @@ func _sofa(r: Rect2i) -> void:
 	root.rotation.y += PI if rng.randf() < 0.5 else 0.0
 	_sheeted(root, l, m["sheet"] if rng.randf() < 0.7 else m["velvet"])
 	_fit(root)
+	root.set_meta("cornercheck", "sofa")
 
 
 func _armchair(i: int) -> void:
@@ -4251,6 +4445,7 @@ func _armchair(i: int) -> void:
 	here.add_child(root)
 	_sheeted(root, 0.9, m["sheet"] if rng.randf() < 0.75 else m["velvet"])
 	_fit(root)
+	root.set_meta("cornercheck", "armchair")
 
 
 func _rocking_chair(i: int) -> void:
@@ -4313,6 +4508,7 @@ func _dining_table(r: Rect2i) -> void:
 		var dome := _sphere(0.22, 0.2, Vector3(l * 0.25, 0.8, 0), m["brass"], root, true)
 		dome.scale = Vector3(1.2, 1.0, 1.0)
 	_fit(root)
+	root.set_meta("cornercheck", "table")
 
 
 func _chair(root: Node3D, fallen: bool) -> void:

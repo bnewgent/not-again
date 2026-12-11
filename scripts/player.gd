@@ -75,7 +75,9 @@ var prompt := ""
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 32   # walls and floors, and the smoothed walking shapes of props (not their exact ones)
+	if "--exactwalk" in OS.get_cmdline_user_args():
+		collision_mask = 1 | 16   # test: walk on the exact (bullet) shapes, to compare
 	floor_snap_length = 0.3
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -227,7 +229,9 @@ func _update_huff(delta: float, blocked: bool) -> void:
 		hp = minf(max_hp, hp + 11.0 * delta)
 		huff_snd_t -= delta
 		if huff_snd_t <= 0.0:
-			G.play("huff", null, -3.0, randf_range(0.9, 1.1) - G.fumes * 0.2)
+			# back in the mix: through the music's own bus, so it's muffled and slowed down with it
+			var mp: float = G.main.music.pitch_scale if G.main != null and G.main.music != null else 1.0
+			G.play("huff", null, -12.0, (randf_range(0.92, 1.05) - G.fumes * 0.15) * mp, "Music")
 			huff_snd_t = 0.95
 	else:
 		huff_snd_t = 0.0
@@ -422,7 +426,7 @@ func collect(kind: String) -> void:
 	match kind:
 		"paint":
 			can_charge = minf(100.0, can_charge + 50.0)
-			G.play("spray", null, -14.0)
+			G.play("shake", null, -6.0, randf_range(0.95, 1.05))
 			G.main.hud.flash_msg("+ paint. smells like home.")
 		"shroom":
 			hp = minf(max_hp, hp + 25.0)

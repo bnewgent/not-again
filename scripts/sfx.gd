@@ -83,6 +83,7 @@ static func build_all() -> Dictionary:
 	d["load"] = wav(concat([add_noise(tone(0.05, 3200, 2900, 0, 50, 0.22), r, 0.15, 90, 0.95), buf(0.02),
 		add_noise(tone(0.05, 420, 300, 0, 60, 0.3), r, 0.3, 80, 0.5)]))
 	d["huff"] = wav(_huff(r))
+	d["shake"] = wav(_shake(r))
 	d["hit"] = wav(tone(0.13, 520, 240, 1, 18, 0.3))
 	d["death"] = wav(_death(r))
 	d["pickup"] = wav(concat([tone(0.06, 660, 660, 1, 12, 0.2), tone(0.06, 990, 990, 1, 12, 0.2), tone(0.12, 1320, 1320, 1, 14, 0.2)]))
@@ -141,6 +142,32 @@ static func _huff(r: RandomNumberGenerator) -> PackedFloat32Array:
 		lp2 += (lp - lp2) * 0.5
 		var env := pow(sin(PI * k), 0.7)
 		s[i] = lp2 * env * 1.6 + sin(TAU * 90.0 * t) * env * 0.04
+	return s
+
+
+## Shaking a spray can: the mixing ball clacks against each end, a few shakes. A hard tick, the thin
+## tin ringing high for a moment after.
+static func _shake(r: RandomNumberGenerator) -> PackedFloat32Array:
+	var s := buf(0.62)
+	var hits := []
+	for k in 4:
+		var t0 := 0.02 + k * 0.145 + r.randf_range(-0.01, 0.01)
+		hits.append([t0, 1.0 - k * 0.08])
+		hits.append([t0 + r.randf_range(0.05, 0.065), 0.65 - k * 0.06])   # back the other way, softer
+	for h in hits:
+		var at := int(h[0] * RATE)
+		var g: float = h[1] * r.randf_range(0.85, 1.0)
+		var f1 := r.randf_range(2900.0, 3400.0)   # the tin
+		var f2 := r.randf_range(5200.0, 6100.0)
+		var f0 := r.randf_range(950.0, 1100.0)   # the body of the can
+		for i in int(0.05 * RATE):
+			if at + i >= s.size():
+				break
+			var t := float(i) / RATE
+			var click := r.randf_range(-1.0, 1.0) * exp(-t * 2500.0)
+			var ring := sin(TAU * f1 * t) * exp(-t * 160.0) * 0.5 + sin(TAU * f2 * t) * exp(-t * 260.0) * 0.3 \
+				+ sin(TAU * f0 * t) * exp(-t * 90.0) * 0.25
+			s[at + i] += (click * 0.7 + ring) * g * 0.45
 	return s
 
 

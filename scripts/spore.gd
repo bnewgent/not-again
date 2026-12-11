@@ -31,7 +31,7 @@ func _physics_process(delta: float) -> void:
 	scale = Vector3.ONE * (1.0 + sin(life * 18.0) * 0.15)
 	var from := global_position
 	var to := from + vel * dt
-	var mask := (1 | 4) if friendly else (1 | 2)
+	var mask := (1 | 4 | 16) if friendly else (1 | 2 | 16)
 	var q := PhysicsRayQueryParameters3D.create(from, to, mask)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():

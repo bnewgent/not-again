@@ -293,7 +293,11 @@ func load_floor(n: int) -> void:
 	world.add_child(level)
 	G.level = level
 	var th := G.theme_for(n)
+	var t_build := Time.get_ticks_usec()
 	level.build(n, th, randi())
+	if testing:
+		print("[Info] floor %d built in %.0f ms (walk shapes %.0f ms, exact fit %.0f ms)" % [n, (Time.get_ticks_usec() - t_build) / 1000.0,
+			level.t_walk / 1000.0, level.t_fit / 1000.0])
 	_apply_theme(th)
 	mus.set_area(th)
 	player.place(level.start_pos(), 0.0)
@@ -749,6 +753,12 @@ func _shot_tick() -> void:
 		return
 	if shot_frames == 5 and "--seatcheck" in OS.get_cmdline_user_args():
 		_seat_check()
+	if "--nexttest" in OS.get_cmdline_user_args():
+		_next_test()
+		return
+	if "--cornercheck" in OS.get_cmdline_user_args() and shot_frames >= 5:
+		_corner_check()
+		return
 	G.fumes = shot_fumes
 	G.trip = shot_trip
 	if shot_handoff and shot_frames == shot_end - 10:
@@ -906,7 +916,7 @@ func _seat_check() -> void:
 	var space := level.get_world_3d().direct_space_state
 	var tally := {"bad": 0, "n": 0}
 	var probe := func(p: Vector3, want: float, what: String) -> void:
-		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3.0, 0), p + Vector3(0, -0.5, 0), 1)
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3.0, 0), p + Vector3(0, -0.5, 0), 1 | 16)
 		var h := space.intersect_ray(q)
 		if not h.is_empty() and h["collider"].get_parent().has_meta("shroom"):
 			return   # a mushroom growing on it: you stand on that, fine
@@ -959,7 +969,7 @@ func _touching(body: CollisionObject3D, r: float) -> String:
 	sh.radius = r
 	q.shape = sh
 	q.transform = Transform3D(Basis(), body.global_position + Vector3(0, 0.4, 0))
-	q.collision_mask = 1 | 4
+	q.collision_mask = 1 | 4 | 32
 	q.exclude = [body.get_rid()]
 	var what := []
 	for h in body.get_world_3d().direct_space_state.intersect_shape(q, 8):
@@ -1028,6 +1038,148 @@ func _rat_sim() -> void:
 		get_tree().quit()
 
 var walk_from := Vector3.ZERO
+## --cornercheck: walk past every corner of the sofas, armchairs and tables, grazing it, and see how
+## much of your speed you keep. --exactwalk walks on the exact (bullet) shapes instead, to compare.
+var cc_props := []
+var cc_run := -1
+var cc_t := 0
+var cc_from := Vector3.ZERO
+var cc_dir := Vector3.ZERO
+var cc_res := []
+var cc_clear := true
+const CC_FRAMES := 40
+
+
+func _corner_check() -> void:
+	if cc_run < 0:
+		if "--exactwalk" in OS.get_cmdline_user_args():
+			player.collision_mask = 1 | 16
+		for n in level.find_children("*", "Node3D", true, false):
+			if n.has_meta("cornercheck"):
+				cc_props.append(n)
+		cc_props = cc_props.slice(0, 8)
+		cc_run = 0
+		cc_t = 0
+	if cc_t == CC_FRAMES:
+		var got := (player.global_position - cc_from).dot(cc_dir) / (Player.WALK * CC_FRAMES / 60.0)
+		if cc_clear:
+			cc_res.append(got)
+		if "--verbose" in OS.get_cmdline_user_args():
+			print("  run %d %s %s: %.2f%s" % [cc_run, cc_props[cc_run / 16].get_meta("cornercheck"), "leave" if cc_run & 8 else "clip ", got, "" if cc_clear else " (blocked, not counted)"])
+			if cc_clear and got < 0.5:
+				var r0: Node3D = cc_props[cc_run / 16]
+				print("    at %s (local %s) %s" % [str(player.global_position.snapped(Vector3.ONE * 0.01)),
+					str((r0.global_transform.affine_inverse() * player.global_position).snapped(Vector3.ONE * 0.01)), _hits(player)])
+		cc_run += 1
+		cc_t = 0
+	if cc_run >= cc_props.size() * 16:
+		var stuck := cc_res.filter(func(x): return x < 0.5).size()
+		var mean := 0.0
+		for x in cc_res:
+			mean += x
+		mean /= maxf(1.0, cc_res.size())
+		print("[%s] corners: %d clear runs past %d props, %d stuck (under half speed), mean speed kept %.0f%%" % [
+			"Pass" if stuck == 0 else "Fail", cc_res.size(), cc_props.size(), stuck, mean * 100.0])
+		get_tree().quit()
+		return
+	if cc_t == 0:
+		var root: Node3D = cc_props[cc_run / 16]
+		var box := AABB()
+		var first := true
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			var b: AABB = root.global_transform.affine_inverse() * (mi.global_transform * mi.get_aabb())
+			box = b if first else box.merge(b)
+			first = false
+		var c := box.get_center()
+		var hx := box.size.x * 0.5
+		var hz := box.size.z * 0.5
+		var k: int = cc_run % 16
+		var sx := 1.0 if k & 1 else -1.0
+		var sz := 1.0 if k & 2 else -1.0
+		var along_x := (k & 4) != 0
+		var leave := (k & 8) != 0
+		var h_along := hx if along_x else hz
+		var h_side := hz if along_x else hx
+		var lat: float   # how far out from the prop's centre line, across
+		var lon: float   # where along
+		if leave:
+			lat = h_side + 0.38 + 0.02   # beside the side, touching, drifting into it, walking out past the end
+			lon = 0.0
+		else:
+			lat = h_side + 0.38 - 0.12   # your shoulder clips the corner, walking straight
+			lon = h_along + 0.9
+		var drift := -0.2 if leave else 0.0
+		var start: Vector3
+		var dir: Vector3
+		var axis: Vector3
+		if along_x:
+			start = Vector3(c.x + (sx * lon if not leave else 0.0), 0, c.z + sz * lat)
+			axis = Vector3(-sx, 0, 0) if not leave else Vector3(sx, 0, 0)
+			dir = axis + Vector3(0, 0, sz * drift)
+		else:
+			start = Vector3(c.x + sx * lat, 0, c.z + (sz * lon if not leave else 0.0))
+			axis = Vector3(0, 0, -sz) if not leave else Vector3(0, 0, sz)
+			dir = axis + Vector3(sx * drift, 0, 0)
+		var g0 := root.global_transform * start
+		g0.y = root.global_position.y + 0.05
+		var gd := (root.global_basis * dir).normalized()
+		player.global_position = g0
+		player.velocity = Vector3.ZERO
+		player.bot_wish = gd
+		cc_from = g0
+		var ax := root.global_basis * axis
+		cc_dir = Vector3(ax.x, 0, ax.z).normalized()
+		# is the way past clear of everything else? (a capsule run along just outside the prop)
+		var out := (Vector3(0, 0, sz * 0.3) if along_x else Vector3(sx * 0.3, 0, 0))
+		var sh := CapsuleShape3D.new()
+		sh.radius = 0.38
+		sh.height = 1.75
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = sh
+		q.collision_mask = 1 | 32
+		var skip := [player.get_rid()]
+		for bd in root.find_children("*", "StaticBody3D", true, false):
+			skip.append(bd.get_rid())
+		q.exclude = skip
+		cc_clear = true
+		for f in 7:
+			var lp := start + out + axis * (f * 0.6)
+			var gp := root.global_transform * lp
+			gp.y = root.global_position.y + 0.05 + 0.875 + 0.06
+			q.transform = Transform3D(Basis(), gp)
+			if not player.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+				cc_clear = false
+	cc_t += 1
+
+
+## --nexttest: take the stairs at 2 s, and time it: the switch itself, then the frames after.
+var nt_t0 := 0
+var nt_frames := []
+
+
+func _next_test() -> void:
+	var now := Time.get_ticks_usec()
+	if shot_frames == 120:
+		var t0 := Time.get_ticks_usec()
+		next_floor()
+		print("[Info] next_floor() took %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+		nt_t0 = Time.get_ticks_usec()
+	elif shot_frames > 120 and shot_frames <= 300:
+		nt_frames.append((now - nt_t0) / 1000.0)
+		nt_t0 = now
+	elif shot_frames > 300:
+		var worst := 0.0
+		var slow := 0
+		for f in nt_frames:
+			worst = maxf(worst, f)
+			slow += 1 if f > 50.0 else 0
+		var first := []
+		for f in nt_frames.slice(0, 8):
+			first.append("%.0f" % f)
+		print("[Info] after: first frames %s ms, worst %.0f ms, %d frames over 50 ms" % [" ".join(first), worst, slow])
+		get_tree().quit()
+
+
 var walk_k := 0
 var walk_snags := 0
 
@@ -1068,7 +1220,7 @@ func _walk_bot() -> void:
 			sh.radius = 0.6
 			q.shape = sh
 			q.transform = Transform3D(Basis(), p + Vector3(0, 0.7, 0))
-			q.collision_mask = 1
+			q.collision_mask = 1 | 16 | 32
 			q.exclude = [player.get_rid()]
 			var what := []
 			for h in player.get_world_3d().direct_space_state.intersect_shape(q, 8):
@@ -1085,6 +1237,8 @@ func _walk_bot() -> void:
 						sz = str(ch.shape.size)
 				what.append("%s%s @%s" % [label, sz, str(c.global_position.snapped(Vector3.ONE * 0.1))])
 			print("[Info] snag at %s area %d (%s), heading to %s, touching: %s" % [str(p.snapped(Vector3.ONE * 0.1)), level.area_of(p), level.plan.areas[maxi(level.area_of(p), 0)]["type"], str(wp.snapped(Vector3.ONE * 0.1)), ", ".join(what)])
+			if "--verbose" in OS.get_cmdline_user_args():
+				print("    trapped %.1f floor %s wish %s %s" % [player.trapped, player.is_on_floor(), str(player.bot_wish.snapped(Vector3.ONE * 0.1)), _hits(player)])
 			player.global_position = Vector3(wp.x, p.y + 0.2, wp.z)   # get past it and keep looking
 		walk_from = player.global_position
 	if shot_frames > 60 * 400:
