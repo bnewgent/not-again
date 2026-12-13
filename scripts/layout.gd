@@ -67,6 +67,12 @@ const THEMES := {
 		"swamp": [1.8, 14, 18, 13, 17, true],       # still water, rotten logs, roots
 		"palms": [1.6, 13, 17, 13, 17, true],       # thin trunks, deep undergrowth
 	}},
+	"escher": {"halls": 0.4, "bends": [1, 2], "width": [3, 4], "once": ["penrose"], "rooms": {
+		"closet": [0.6, 5, 7, 5, 7, false],
+		"relativity": [3.0, 13, 17, 13, 17, true],  # tall, with staircases on the floor, the walls and the ceiling
+		"mirror": [2.0, 11, 15, 11, 15, true],      # the ceiling is the same room again, upside down
+		"penrose": [1.4, 12, 14, 12, 14, false],    # a stair tower that climbs out through the ceiling and never stops
+	}},
 }
 const WOODS_H := 9.0
 const JUNGLE_H := 10.0
@@ -164,12 +170,16 @@ func _undo(keep: int) -> void:
 
 func _pick(last: String) -> String:
 	var types: Dictionary = THEMES[theme]["rooms"]
+	var skip := [last]
+	for k in THEMES[theme].get("once", []):
+		if areas.any(func(a): return a["type"] == k):
+			skip.append(k)
 	var total := 0.0
 	for k in types:
-		total += types[k][0] if k != last else 0.0
+		total += types[k][0] if not k in skip else 0.0
 	var r := rng.randf() * total
 	for k in types:
-		if k == last:
+		if k in skip:
 			continue
 		r -= types[k][0]
 		if r <= 0.0:
@@ -202,6 +212,11 @@ func _height(type: String) -> float:
 			if type == "hall":
 				return [3.0, 6.0, 8.0][rng.randi() % 3]
 			return {"door": 3.0, "exit": 4.2, "closet": 4.0, "lobby": 5.5, "auditorium": 9.0}.get(type, 7.0)
+		"escher":
+			# tall, so a wall is somewhere worth walking
+			if type == "hall":
+				return [3.2, 3.6, 4.5][rng.randi() % 3]
+			return {"door": 3.0, "start": 6.0, "exit": 6.0, "closet": 4.0, "relativity": 10.0, "mirror": 6.5, "penrose": 6.0}.get(type, 6.0)
 	if type == "hall":
 		return [2.6, 2.9, 5.5][rng.randi() % 3]
 	if type == "door":
@@ -584,6 +599,15 @@ func _fill(a: Dictionary) -> void:
 			_scatter(a, big / 22, "giant", Vector2i(2, 2), Vector2i(3, 3))
 			_scatter(a, big / 25, "trunk", Vector2i(1, 1), Vector2i(1, 1))
 			_scatter(a, 2, "log", Vector2i(1, 3), Vector2i(1, 5))
+		"relativity":
+			_scatter(a, 2 + big / 150, "stairs", Vector2i(3, 6), Vector2i(3, 7))
+		"mirror":
+			_scatter(a, big / 18, "table", Vector2i(2, 2), Vector2i(2, 3))
+		"penrose":
+			# the stair tower stands in the middle with two tiles of floor all round it
+			var tower := Rect2i(r.get_center() - Vector2i(4, 4), Vector2i(8, 8))
+			if _open(a, tower):
+				_island(a, tower, "tower")
 
 
 ## One island of this size, somewhere it doesn't block the way.
