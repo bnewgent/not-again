@@ -3444,7 +3444,7 @@ func _dancefloor(i: int) -> void:
 func _dots_texture() -> ImageTexture:
 	if dots_tex != null:
 		return dots_tex
-	var img := Image.create(512, 256, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(512, 256, false, Image.FORMAT_RGBA8)
 	img.fill(Color.BLACK)
 	for k in 700:
 		var p := Vector2i(rng.randi() % 512, 32 + rng.randi() % 224)
