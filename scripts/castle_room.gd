@@ -14,7 +14,7 @@ const REFILL := 5.0
 const NEAR := 12.0
 ## What can turn up (roaches stay in the boss room).
 const KINDS := [Enemy.Kind.RAT, Enemy.Kind.RAT, Enemy.Kind.RAT, Enemy.Kind.SHROOM,
-		Enemy.Kind.MOTH, Enemy.Kind.MOTH, Enemy.Kind.RACCOON, Enemy.Kind.DEER]
+		Enemy.Kind.BAT, Enemy.Kind.BAT, Enemy.Kind.RACCOON, Enemy.Kind.DEER]
 ## Neon line colours handed out to the castle's materials when you're high.
 const LINES := [Color(1.0, 0.2, 0.9), Color(0.2, 1.0, 0.45), Color(0.2, 0.8, 1.0), Color(1.0, 0.55, 0.15), Color(0.6, 0.35, 1.0)]
 
@@ -80,7 +80,7 @@ func _spawn_one() -> bool:
 		if G.player != null and at.distance_to(G.player.global_position) < NEAR:
 			continue
 		var kind: int = KINDS[rng.randi() % KINDS.size()]
-		G.main.spawn_enemy(kind, at + (Vector3.UP * 3.0 if kind == Enemy.Kind.MOTH else Vector3.ZERO))
+		G.main.spawn_enemy(kind, at + (Vector3.UP * 3.0 if kind == Enemy.Kind.BAT else Vector3.ZERO))
 		return true
 	return false
 

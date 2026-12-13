@@ -58,8 +58,18 @@ const THEMES := {
 		"creek": [1.4, 13, 18, 12, 16, true],       # a stream across it, logs to go round
 		"fungal": [1.2, 14, 18, 14, 18, true],      # pale mushrooms as tall as the trees
 	}},
+	# daylight, what gets through the canopy. green walls, trails hacked between them
+	"jungle": {"halls": 0.5, "bends": [1, 2], "width": [3, 4], "rooms": {
+		"nook": [0.6, 6, 8, 6, 8, false],
+		"kapok": [2.4, 14, 18, 14, 18, true],       # a few enormous trees, roots like walls
+		"bamboo": [2.2, 12, 16, 12, 16, true],      # stands of cane: you can see through, and shoot through, in slivers
+		"ruins": [2.4, 14, 18, 14, 18, true],       # broken walls and pillars round a big stone head
+		"swamp": [1.8, 14, 18, 13, 17, true],       # still water, rotten logs, roots
+		"palms": [1.6, 13, 17, 13, 17, true],       # thin trunks, deep undergrowth
+	}},
 }
 const WOODS_H := 9.0
+const JUNGLE_H := 10.0
 const CARNIVAL_H := 5.0
 
 var rng: RandomNumberGenerator
@@ -171,6 +181,8 @@ func _height(type: String) -> float:
 	match theme:
 		"woods":
 			return WOODS_H   # all one height, so no lintels: it's open sky
+		"jungle":
+			return JUNGLE_H
 		"laundry":
 			if type == "hall":
 				return 2.8
@@ -314,7 +326,7 @@ func _room(type: String) -> bool:
 ## Shallow niches off the halls. Something might be standing in one.
 func _niches(a: Dictionary) -> void:
 	for r in a["rects"]:
-		if rng.randf() < (0.2 if theme == "woods" else 0.4):
+		if rng.randf() < (0.2 if theme in ["woods", "jungle"] else 0.4):
 			var b := _bump(r, 2, 3, 2, 3)
 			if _free(b, rect_id[r.position]):
 				_put(a, b, true)
@@ -322,11 +334,11 @@ func _niches(a: Dictionary) -> void:
 
 ## Recesses that break up a room's outline, and now and then a little side room with a narrow
 ## mouth. Every side room gets something in it (see level.gd _pockets), so none is a dead end
-## for nothing. The woods get no side rooms at all, just a ragged edge.
+## for nothing. The woods and the jungle get no side rooms at all, just a ragged edge.
 func _side_rooms(a: Dictionary) -> void:
 	var r: Rect2i = a["main"]
 	var id: int = rect_id[r.position]
-	if theme == "woods":
+	if theme in ["woods", "jungle"]:
 		for k in 10:
 			var b := _bump(r, 5, 9, 1, 2)   # wide and shallow: the treeline wobbles, it doesn't open up
 			if _free(b, id):
@@ -548,6 +560,26 @@ func _fill(a: Dictionary) -> void:
 			_creek(a)
 			_scatter(a, big / 22, "trunk", Vector2i(1, 1), Vector2i(2, 2))
 			_scatter(a, big / 30, "bush", Vector2i(2, 2), Vector2i(2, 3))
+		"kapok":
+			_scatter(a, big / 45, "kapok", Vector2i(3, 3), Vector2i(3, 3))
+			_scatter(a, big / 28, "bush", Vector2i(2, 2), Vector2i(2, 3))
+			_scatter(a, 1, "log", Vector2i(1, 4), Vector2i(1, 6))
+		"bamboo":
+			_bays(a, 4)
+			_scatter(a, big / 9, "bamboo", Vector2i(1, 2), Vector2i(2, 4))
+		"ruins":
+			_one(a, "idol", Vector2i(3, 3))
+			_scatter(a, big / 24, "ruin", Vector2i(1, 3), Vector2i(1, 5))
+			_scatter(a, big / 30, "pillar", Vector2i(1, 1), Vector2i(1, 1))
+			_scatter(a, big / 60, "bush", Vector2i(2, 2), Vector2i(2, 2))
+		"swamp":
+			_creek(a)
+			_scatter(a, big / 70, "kapok", Vector2i(3, 3), Vector2i(3, 3))
+			_scatter(a, big / 30, "trunk", Vector2i(1, 1), Vector2i(1, 1))
+			_scatter(a, big / 40, "bush", Vector2i(2, 2), Vector2i(2, 3))
+		"palms":
+			_scatter(a, big / 10, "palm", Vector2i(1, 1), Vector2i(1, 1))
+			_scatter(a, big / 22, "bush", Vector2i(2, 2), Vector2i(2, 4))
 		"fungal":
 			_scatter(a, big / 22, "giant", Vector2i(2, 2), Vector2i(3, 3))
 			_scatter(a, big / 25, "trunk", Vector2i(1, 1), Vector2i(1, 1))

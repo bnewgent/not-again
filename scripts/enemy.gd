@@ -1,13 +1,13 @@
 extends CharacterBody3D
 class_name Enemy
-## Glitch rats, spore shrooms, dust moths, the small roaches the boss sheds, and out in the woods
-## raccoons that steal your bullets, and deer that only move when you're not looking.
+## Glitch rats, spore shrooms, bats, the small roaches the boss sheds, and out in the woods
+## raccoons that steal your bullets, and deer that hide from you and come when your back's turned.
 
-enum Kind { RAT, SHROOM, MOTH, ROACH, RACCOON, DEER, MARMOSET }
+enum Kind { RAT, SHROOM, BAT, ROACH, RACCOON, DEER, MARMOSET, CAT }
 
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const CLOUD := preload("res://scripts/spore_cloud.gd")
-const WING := preload("res://shaders/moth_wing.gdshader")
+const WING := preload("res://shaders/bat_wing.gdshader")
 
 var kind: int = Kind.RAT
 var hp := 30.0
@@ -37,19 +37,29 @@ const STEM_H := 1.1          # mushroom stalk. the only place that hurts it
 var stem: CollisionShape3D
 var puff_cd := 0.0
 
-# dust moth
-const MOTH_SPEED := 2.8
-const MOTH_SWOOP := 5.2      # still under Player.WALK
-const MOTH_WINDUP := 0.55
-var rest := 0.8              # circling time before the next swoop
-var eyes: Array = []
-var eye_mat := G.emat(Color(1.0, 0.06, 0.03), 3.0)   # what its eyes turn to once it has seen you
-var wings: Array = []        # [pivot, side, phase]
-var roost := Vector3.ZERO    # where it hangs about until it sees you
-var moth_state := "roost"    # roost, circle, windup, swoop
-var moth_t := 0.0
-var swoop_to := Vector3.ZERO
+# bat: asleep on the ceiling until you come close or fire a gun
+const BAT_DIVE := 8.0        # faster than you. step aside, don't run
+const BAT_TURN := 0.95       # how hard it can steer in a dive, radians a second. this is what you dodge
+const BAT_TELL := 0.45       # it stops dead in the air and shrieks first: shoot it now
+const BAT_EARS := 13.0       # a gunshot this close wakes it
+const BAT_HANG := 0.47       # ceiling to the middle of it
+var fly := "hang"            # hang, prowl, drop, hunt, tell, dive, past, perch
+var fly_t := 0.0
+var fly_v := Vector3.ZERO    # where it's really going: it has momentum
+var fly_spd := 5.6
+var flap_ph := 0.0
+var dart_off := Vector3.ZERO # the spot near you (or its roost) it's flitting to
+var rest := 1.0              # time until it fancies another go at you
+var aimed := 0.0             # how long your sights have been on it
+var alarm := -1.0            # woken by something, up in this many seconds
+var lost := 0.0              # how long since it could see you
+var roost := Vector3.ZERO
+var settled := false
+static var bat_gap := 0      # physics frame: no dive before this, so they don't chain
 var bit := false
+var eyes: Array = []
+var eye_mat := G.emat(Color(1.0, 0.06, 0.03), 3.0)   # what its eyes turn to once it's after you
+var wings: Array = []        # [arm, hand] each side
 
 # raccoon: goes for any bullet lying about and takes it home
 const LOOT_RANGE := 18.0
@@ -61,11 +71,20 @@ var wander := Vector3.ZERO
 var wander_t := 0.0
 static var told_t := 0       # ms, so a raid doesn't fill the screen with messages
 
-# deer: still as a photo while you look at it. look away and it comes
+# deer: keeps out of your sight. look away and it comes
 var deer_back := 0.0         # after a ram, it wheels off for a moment
 var lunge := 0.0             # committed to a charge: it doesn't stop for being looked at until it lands
 const DEER_LUNGE := 5.0      # this close and unwatched, it drops its head and goes
 const DEER_LUNGE_SPEED := 11.0
+const DEER_BOLT_SPEED := 9.0
+const DEER_STARE := 0.4      # caught in the open, it freezes this long before it runs
+const DEER_CORNERED := 8.0   # nowhere to hide and you're this close: it fights
+var deer_mode := "stalk"     # stalk, bolt (for cover), hide
+var hide_at := Vector3.ZERO
+var hide_t := 0.0
+var seen_t := 0.0            # how long you've had it in view
+var cover_t := 0.0
+var stuck_t := 0.0          # up against something
 var step_t := 0.0
 var legs: Array = []
 
@@ -82,12 +101,21 @@ var tight_t := 0.0
 var rig: MarmosetRig
 var hips: Node3D
 var held_rat: Node3D         # the rat in its hand while it winds up
-var mm_state := "hang"       # hang, yank, drop, windup
+const MM_SIZE := 2.8         # bigger than you are
+const MM_ARC := 6.5          # metres from one end of a swing to the other
+const MM_PACE := 3.0         # average metres a second along it
+const MM_DIP := 1.9          # how far it drops at the bottom
+const MM_LEAN := 0.5
+var mm_state := "hang"       # hang, windup, lean, swing
+var mm_from := Vector3.ZERO  # this swing, end to end (both up at the canopy)
+var mm_to := Vector3.ZERO
+var mm_long := 1.0           # seconds it takes
+var mm_side := 1.0           # which way round you: back and forth
+var mm_threw := false
 var mm_t := 0.0
 var mm_twitch := 0.0
 var anchor := Vector3.ZERO   # where its lines go up to, in the canopy
 var hang := 5.5              # how far below that it dangles
-var hang_to := 5.5
 var swing := Vector3.ZERO    # its velocity on the lines
 var mm_hands: Array = []     # the joints the lines are tied to (with its head)
 var mm_neck: Node3D
@@ -128,12 +156,13 @@ func _ready() -> void:
 			speed = 4.4
 			bite = 10.0
 			flank = 0.0
-		Kind.MOTH:
-			_build_moth()
-			hp = 60.0   # always one good shot
-			collision_mask = 1 | 32
-			position.y = randf_range(1.9, 2.3)
+		Kind.BAT:
+			_build_bat()
+			hp = 35.0   # one shot, or one good swing
+			bite = 9.0
 			roost = position
+			rest = randf_range(0.3, 1.6)
+			flap_ph = randf() * TAU
 		Kind.RACCOON:
 			_build_raccoon()
 			hp = 45.0 * mult
@@ -143,16 +172,17 @@ func _ready() -> void:
 		Kind.DEER:
 			_build_deer()
 			hp = 150.0 * mult   # two rounds sober, one if you're high
-			speed = 7.5         # faster than you. only while you're not looking at it
+			speed = 7.5         # faster than you
 			bite = 30.0
 		Kind.MARMOSET:
 			_build_marmoset()
 			hp = 55.0 * mult
 			collision_mask = 0   # it hangs; nothing it touches stops it
 			anchor = position + Vector3(0, MM_CANOPY, 0)
-			hang = MM_CANOPY - 5.0
-			hang_to = hang
+			hang = MM_CANOPY - 3.9
 			position = anchor + Vector3(0, -hang, 0)
+		Kind.CAT:
+			_setup()
 	G.main.enemies.append(self)
 	shoot_cd = randf_range(1.0, 3.0)
 	squeak_t = randf_range(1.0, 5.0)
@@ -287,46 +317,64 @@ func _wing_mesh(pts: Array, center: Vector2) -> ArrayMesh:
 	return st.commit()
 
 
-func _build_moth() -> void:
-	col = Color(1.0, 0.45, 0.1)
-	var fur := _glitch_mat(Color(0.65, 0.25, 1.0), 1.0, Color(0.34, 0.31, 0.27))
-	var dark := _glitch_mat(Color(1.0, 0.5, 0.1), 1.0, Color(0.2, 0.17, 0.14))
-	var body := _part(_sph(0.13, 0.26), fur, Vector3(0, 0, -0.12))
-	body.scale = Vector3(1.1, 1.0, 1.3)
-	for i in 4:   # tapering, banded abdomen
-		var r := 0.125 - i * 0.02
-		_part(_sph(r, r * 2.0), dark if i % 2 == 0 else fur, Vector3(0, -0.01 - i * 0.012, 0.08 + i * 0.115))
-	_part(_sph(0.085, 0.17), fur, Vector3(0, 0.0, -0.33))
-	var eye := _glitch_mat(Color(1.0, 0.08, 0.05), 2.2, Color(0.05, 0.03, 0.03))
+## A fruit bat, a big one: fox face, tall ears, leather wings on long thin fingers. The wings fold
+## twice (shoulder and wrist), so asleep it's wrapped up in them.
+func _build_bat() -> void:
+	col = Color(0.75, 0.2, 1.0)
+	var fur := _glitch_mat(Color(0.75, 0.2, 1.0), 1.2, Color(0.15, 0.1, 0.075))
+	var ruff := _glitch_mat(Color(1.0, 0.45, 0.1), 1.4, Color(0.33, 0.18, 0.08))
+	var skin := _glitch_mat(Color(1.0, 0.15, 0.7), 1.8, Color(0.07, 0.05, 0.045))
+	_part(_sph(0.11, 0.22), fur, Vector3(0, 0, 0.02)).scale = Vector3(1.1, 1.0, 2.0)
+	_part(_sph(0.115, 0.23), ruff, Vector3(0, 0.005, -0.1)).scale = Vector3(1.05, 1.0, 0.9)
+	_part(_sph(0.08, 0.16), fur, Vector3(0, 0.03, -0.23)).scale = Vector3(1.0, 0.95, 1.1)
+	_part(_cyl(0.022, 0.045, 0.12, 8), fur, Vector3(0, 0.01, -0.33), Vector3(-PI * 0.5, 0, 0))
+	_part(_sph(0.022, 0.04), skin, Vector3(0, 0.012, -0.39))
 	for sx in [-1.0, 1.0]:
-		eyes.append(_part(_sph(0.045, 0.09), eye, Vector3(sx * 0.065, 0.02, -0.37)))
-		# feathered antennae
-		_part(_box(Vector3(0.014, 0.014, 0.34)), dark, Vector3(sx * 0.12, 0.07, -0.53), Vector3(0.25, -sx * 0.45, 0))
-		for k in 4:
-			_part(_box(Vector3(0.11 - k * 0.018, 0.008, 0.016)), dark, Vector3(sx * (0.075 + k * 0.032), 0.04 + k * 0.02, -0.44 - k * 0.065), Vector3(0, -sx * 0.45, 0))
-		for k in 3:
-			_part(_box(Vector3(0.2, 0.014, 0.014)), dark, Vector3(sx * 0.15, -0.12, -0.2 + k * 0.1), Vector3(0, 0, -sx * 0.7))
-	var fore := _wing_mesh([Vector2(0, -0.14), Vector2(0.4, -0.46), Vector2(0.85, -0.66), Vector2(1.2, -0.68), Vector2(1.28, -0.5), Vector2(1.16, -0.33), Vector2(1.15, -0.12), Vector2(0.98, -0.06), Vector2(0.9, 0.1), Vector2(0.68, 0.08), Vector2(0.45, 0.17), Vector2(0, 0.12)], Vector2(0.55, -0.2))
-	var hind := _wing_mesh([Vector2(0, -0.02), Vector2(0.45, 0.0), Vector2(0.82, 0.12), Vector2(0.92, 0.34), Vector2(0.8, 0.46), Vector2(0.76, 0.64), Vector2(0.58, 0.66), Vector2(0.46, 0.8), Vector2(0.28, 0.68), Vector2(0.06, 0.4)], Vector2(0.42, 0.34))
+		_part(_cyl(0.0, 0.042, 0.16, 6), skin, Vector3(sx * 0.055, 0.135, -0.2), Vector3(0.15, 0, -sx * 0.3)).scale = Vector3(1.0, 1.0, 0.45)
+		eyes.append(_part(_sph(0.017, 0.034), _glitch_mat(Color(1.0, 0.08, 0.05), 2.2, Color(0.03, 0.02, 0.02)), Vector3(sx * 0.045, 0.05, -0.3)))
+		_part(_box(Vector3(0.018, 0.018, 0.12)), skin, Vector3(sx * 0.04, -0.01, 0.28))   # feet
+	# flat in XZ, out along +X from the shoulder. the left one is the same thing mirrored
+	var arm := _wing_mesh([Vector2(0, -0.12), Vector2(0.16, -0.2), Vector2(0.32, -0.17), Vector2(0.32, 0.2), Vector2(0.2, 0.13), Vector2(0.1, 0.22), Vector2(0, 0.2)], Vector2(0.17, 0.0))
+	var hand := _wing_mesh([Vector2(0, -0.17), Vector2(0.18, -0.27), Vector2(0.4, -0.2), Vector2(0.56, -0.02), Vector2(0.4, 0.01), Vector2(0.36, 0.19), Vector2(0.21, 0.11), Vector2(0.13, 0.27), Vector2(0.05, 0.15), Vector2(0, 0.2)], Vector2(0.14, -0.06))
 	for side in [1.0, -1.0]:
-		for w in [[fore, Vector2(0.8, -0.32), 0.2, 0.0, 0.02], [hind, Vector2(0.52, 0.36), 0.16, 0.5, 0.0]]:
-			var pivot := Node3D.new()
-			pivot.position = Vector3(side * 0.06, 0.05 + w[4], -0.05)
-			model.add_child(pivot)
-			var mat := ShaderMaterial.new()
-			mat.shader = WING
-			mat.set_shader_parameter("eye", w[1])
-			mat.set_shader_parameter("eye_r", w[2])
-			var mi := MeshInstance3D.new()
-			mi.mesh = w[0]
-			mi.material_override = mat
-			mi.scale.x = side
-			pivot.add_child(mi)
-			geo.append(mi)
-			wings.append([pivot, side, w[3]])
+		var root := Node3D.new()
+		root.position = Vector3(side * 0.07, 0.03, -0.04)
+		root.scale.x = side
+		model.add_child(root)
+		var a := Node3D.new()
+		root.add_child(a)
+		var b := Node3D.new()
+		b.position.x = 0.32
+		a.add_child(b)
+		_skin(arm, a)
+		_skin(hand, b)
+		_bone(a, Vector2(0, -0.1), Vector2(0.16, -0.2), 0.014, skin)
+		_bone(a, Vector2(0.16, -0.2), Vector2(0.32, -0.17), 0.012, skin)
+		for tip in [Vector2(0.18, -0.27), Vector2(0.56, -0.02), Vector2(0.36, 0.19), Vector2(0.13, 0.27)]:
+			_bone(b, Vector2(0, -0.17), tip, 0.008, skin)
+		wings.append([a, b])
+	model.scale = Vector3.ONE * 1.5
 	var sh := SphereShape3D.new()
-	sh.radius = 0.5
+	sh.radius = 0.39
 	_shape(sh, Vector3.ZERO)
+
+
+func _skin(mesh: Mesh, on: Node3D) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = WING
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	on.add_child(mi)
+	geo.append(mi)
+
+
+func _bone(on: Node3D, from: Vector2, to: Vector2, w: float, mat: Material) -> void:
+	var d := to - from
+	var mi := _part(_box(Vector3(w, w, d.length())), mat, Vector3.ZERO)
+	mi.reparent(on, false)
+	mi.position = Vector3((from.x + to.x) * 0.5, 0, (from.y + to.y) * 0.5)
+	mi.rotation = Vector3(0, atan2(d.x, d.y), 0)
 
 
 ## Grey and fat, black mask, ringed tail. High, the mask is a neon band.
@@ -362,9 +410,16 @@ func _build_deer() -> void:
 	var horn := _glitch_mat(Color(1.0, 0.2, 0.8), 3.2, Color(0.5, 0.45, 0.36))
 	_part(_box(Vector3(0.5, 0.55, 1.25)), hide, Vector3(0, 1.12, 0))
 	_part(_box(Vector3(0.44, 0.15, 1.0)), belly, Vector3(0, 0.86, 0))
-	_part(_box(Vector3(0.2, 0.62, 0.24)), hide, Vector3(0, 1.48, -0.6), Vector3(0.55, 0, 0))
+	# the neck: deep where it leaves the chest, slim behind the jaw, up and forward
+	var neck := [Vector3(0, 1.16, -0.47), Vector3(0, 1.5, -0.74), Vector3(0, 1.88, -0.89)]
+	var thick := [0.25, 0.165, 0.115]
+	for k in 2:
+		var v: Vector3 = neck[k + 1] - neck[k]
+		_part(_cyl(thick[k + 1], thick[k], v.length(), 10), hide, (neck[k] + neck[k + 1]) * 0.5, Vector3(atan2(v.z, v.y), 0, 0)).scale.x = 0.8
+	for k in 3:   # rounds off the joins, and the top one is what the head turns on
+		_part(_sph(thick[k], thick[k] * 2.0), hide, neck[k]).scale.x = 0.8
 	head = Node3D.new()
-	head.position = Vector3(0, 1.78, -0.78)
+	head.position = Vector3(0, 1.93, -0.94)
 	model.add_child(head)
 	var hp_ := [[_box(Vector3(0.22, 0.24, 0.36)), hide, Vector3(0, 0, -0.08)], [_box(Vector3(0.14, 0.14, 0.18)), hide, Vector3(0, -0.04, -0.33)],
 		[_box(Vector3(0.08, 0.06, 0.05)), _black(), Vector3(0, -0.02, -0.43)]]
@@ -403,8 +458,8 @@ func _build_deer() -> void:
 	sh.size = Vector3(0.55, 1.5, 1.35)
 	_shape(sh, Vector3(0, 1.05, -0.05))
 	var sh2 := BoxShape3D.new()
-	sh2.size = Vector3(0.35, 0.5, 0.5)
-	_shape(sh2, Vector3(0, 1.75, -0.8))
+	sh2.size = Vector3(0.35, 0.6, 0.65)
+	_shape(sh2, Vector3(0, 1.83, -0.97))
 
 
 ## A stuffed marmoset, badly: matted grey fur gone bald in patches, a seam stitched up its belly,
@@ -460,7 +515,7 @@ func _build_marmoset() -> void:
 		else:
 			held_rat = Node3D.new()
 			hand.add_child(held_rat)
-			held_rat.position = Vector3(0, -0.45, 0)
+			held_rat.position = Vector3(0, -0.3, 0)
 			held_rat.rotation.x = -PI * 0.5   # by the tail, the rest of it hanging
 			var rf := StandardMaterial3D.new()
 			rf.albedo_color = Color(0.26, 0.22, 0.19)
@@ -481,11 +536,12 @@ func _build_marmoset() -> void:
 		var seg := _joint(parent, "tail%d" % k, Vector3(0, -0.02, 0.06) if k == 0 else Vector3(0, -0.1, 0))
 		_limb_part(seg, _cyl(0.025 - k * 0.0015, 0.025 - k * 0.0015, 0.11, 6), dark if k % 2 == 0 else fur, Vector3(0, -0.05, 0))
 		parent = seg
-	model.scale = Vector3.ONE * 1.2
+	model.scale = Vector3.ONE * MM_SIZE
+	held_rat.scale = Vector3.ONE / MM_SIZE   # the same size as the rat it turns into
 	_mm_pose("hang", true)
 	var sh := BoxShape3D.new()
-	sh.size = Vector3(0.5, 0.95, 0.45)
-	_shape(sh, Vector3(0, 0.55, 0))
+	sh.size = Vector3(0.42, 0.79, 0.38) * MM_SIZE
+	_shape(sh, Vector3(0, 0.46, 0) * MM_SIZE)
 	# its lines: head and both hands, up into the dark
 	line_mat = StandardMaterial3D.new()
 	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -502,6 +558,10 @@ func _build_marmoset() -> void:
 		l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		l.top_level = true
 		add_child(l)
+		if tie == mm_hands[0]:   # the one it swings on is a real vine
+			l.material_override = _glitch_mat(Color(0.6, 1.0, 0.2), 1.4, Color(0.16, 0.17, 0.07))
+			lines.append([l, tie, Vector3.ZERO])
+			continue
 		lines.append([l, tie, Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7))])
 
 
@@ -532,6 +592,9 @@ const MM_POSES := {
 		"knee_1": Vector3(-0.6, 0, 0), "knee_-1": Vector3(-0.3, 0, 0)},
 	"windup": {"torso": Vector3(0.3, 0, 0), "head": Vector3(-0.2, 0, 0.7), "arm_1": Vector3(-2.6, 0, 0.2), "elbow_1": Vector3(-1.0, 0, 0),
 		"arm_-1": Vector3(2.9, 0, -0.3), "elbow_-1": Vector3(0.2, 0, 0)},
+	"swing": {"torso": Vector3(0.1, 0, 0), "head": Vector3(0.1, 0, 0.5), "arm_1": Vector3(0.5, 0, 0.9), "elbow_1": Vector3(0.5, 0, 0),
+		"arm_-1": Vector3(2.9, 0, -0.1), "elbow_-1": Vector3(0.1, 0, 0), "leg_1": Vector3(0.9, 0, 0.15), "leg_-1": Vector3(0.5, 0, -0.15),
+		"knee_1": Vector3(-0.9, 0, 0), "knee_-1": Vector3(-0.6, 0, 0)},
 	"throw": {"torso": Vector3(-0.5, 0, 0), "head": Vector3(0.5, 0, -0.5), "arm_1": Vector3(1.5, 0, 0), "elbow_1": Vector3(0.1, 0, 0)},
 }
 
@@ -573,6 +636,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if flipped > 0.0:
 		flipped -= dt
+		model.rotation.z = PI + sin(t * 22.0) * 0.16   # rocking, trying to get over
 		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
 		move_and_slide()
 		if flipped <= 0.0:   # rights itself and goes
@@ -580,16 +644,22 @@ func _physics_process(delta: float) -> void:
 			model.position.y = 0.0
 			active = true
 		return
+	if kind == Kind.CAT:
+		_ai_cat(dt, p)
+		return
 	if not active and not G.main.peace:
-		if dist < (14.0 if kind == Kind.MOTH else 22.0) and _los(p):   # it has to actually see you. no hearing through walls
+		var sight := 22.0
+		if kind == Kind.BAT:   # asleep you can creep past. one that's up and about notices sooner
+			sight = 9.0 if fly == "prowl" else 5.0
+		if dist < sight and _los(p):   # it has to actually see you. no hearing through walls
 			_wake()
 	match kind:
 		Kind.RAT, Kind.ROACH:
 			_ai_rat(delta, dt, ts, p, dist, to_p)
 		Kind.SHROOM:
 			_ai_shroom(dt, p, dist, flat)
-		Kind.MOTH:
-			_ai_moth(dt, ts, p, flat)
+		Kind.BAT:
+			_ai_bat(dt, ts, p)
 		Kind.RACCOON:
 			_ai_raccoon(delta, dt, ts, p, dist)
 		Kind.DEER:
@@ -674,8 +744,10 @@ func _flank_spot(p, to_p: Vector3, dist: float) -> Vector3:
 	return spot if G.level.plan.walkable(G.level.plan.at(spot)) and G.level.plan.clear(spot, at) else at
 
 
-## A gunshot. Rats come to see, without a sound. Nothing else cares.
+## A gunshot. Rats come to see, without a sound, and it gets the bats up. Nothing else cares.
 func hear(pos: Vector3) -> void:
+	if kind == Kind.BAT and not active and not dying and alarm < 0.0 and global_position.distance_to(pos) < BAT_EARS:
+		alarm = randf_range(0.15, 1.1)
 	if kind == Kind.RAT and not active and not dying and global_position.distance_to(pos) < HEARING:
 		hunt = pos
 
@@ -696,79 +768,227 @@ func _ai_shroom(dt: float, p, dist: float, flat: Vector3) -> void:
 	move_and_slide()
 
 
-## Hangs about up near the ceiling with the others. Once one of them sees you they all come:
-## circle you out of reach, wind up, and swoop through where you were standing. Keep moving.
-func _ai_moth(dt: float, ts: float, p, flat: Vector3) -> void:
-	moth_t += dt
-	var flap := 9.0
-	var spread := 0.55
-	var pitch := 0.0
-	var target := global_position
-	var spd := MOTH_SPEED
-	var flutter := 1.0
-	match moth_state:
-		"roost":
-			target = roost + Vector3(sin(t * 0.7 + seed_v) * 0.4, sin(t * 1.3) * 0.15, cos(t * 0.6 + seed_v) * 0.4)
-			spd = 0.8
-			flutter = 0.15
-			flap = 4.0
-			spread = 0.3
+## Asleep on the ceiling till you get close or a gun goes off, then it's all over the place: short
+## darts round you with real momentum, off at an angle if you hold your sights on it. The opening is
+## when it comes for you. It stops dead and shrieks, then dives, and it can't turn tightly. Shoot it,
+## swing at it or sidestep. Get out of its sight for long enough and it roosts wherever it's got to.
+func _ai_bat(dt: float, ts: float, p) -> void:
+	if not settled:
+		settled = true
+		if fly == "hang" and not _hang_up():
+			_fly_to("prowl")   # nothing overhead to hang off
+	fly_t += dt
+	if alarm >= 0.0 and not G.main.peace:
+		alarm -= dt
+		if alarm < 0.0 and not active:
+			_bat_wake()
+	var chest: Vector3 = p.global_position + Vector3(0, 1.2, 0)
+	var to := chest - global_position
+	var far := to.length()
+	var goal := global_position
+	var accel := 24.0
+	var flap := 20.0
+	var sees := false
+	if active:
+		sees = _los(p)
+		lost = 0.0 if sees else lost + dt
+	match fly:
+		"hang":
 			if active:
-				_moth_to("circle")
-		"circle":
-			# circling you, out of reach. each one on its own orbit so they don't stack up
-			var a := t * 1.3 + seed_v
-			var r := 3.5 + fmod(seed_v, 1.5)
-			target = p.global_position + Vector3(cos(a) * r, 2.0 + fmod(seed_v, 0.6), sin(a) * r)
-			spd = 4.5
-			if moth_t > rest and _los(p):
-				G.play("flutter", global_position, 4.0, 1.35)
-				_moth_to("windup")
-		"windup":
-			flap = 26.0
-			spread = 0.9
-			pitch = 0.5
-			flutter = 0.0
-			if moth_t > MOTH_WINDUP:
-				# commits to where you are right now and flies on through. so move
+				_fly_to("drop")
+			_wings(0.0, true, dt)
+			model.rotation.x = -PI * 0.5
+			model.rotation.z = sin(t * 0.9) * 0.07   # swaying a bit, breathing
+			return
+		"drop":   # lets go, falls, opens up
+			fly_v = Vector3(fly_v.x, -5.0, fly_v.z)
+			goal = global_position + Vector3.DOWN
+			fly_spd = 5.0
+			if fly_t > 0.22:
+				_fly_to("hunt")
+		"prowl":
+			if active:
+				_fly_to("hunt")
+			fly_spd = 4.0
+			accel = 14.0
+			if fly_t > rest:
+				fly_t = 0.0
+				rest = randf_range(0.4, 1.3)
+				var a := randf() * TAU
+				dart_off = Vector3(cos(a), 0, sin(a)) * randf_range(1.0, 4.0) + Vector3(0, randf_range(-0.7, 0.4), 0)
+			goal = roost + dart_off
+		"hunt":
+			rest -= dt
+			dart_t -= dt
+			if not sees:
+				# round through the doorways, under the frames
+				goal = G.level.next_waypoint(global_position, p.global_position)
+				goal.y = p.global_position.y + 1.7
+				fly_spd = 5.2
+				dart_t = 0.0
+				if lost > 6.0:
+					_fly_to("perch")
+			else:
+				if _in_sights(p, far):
+					aimed += dt
+				else:
+					aimed = maxf(0.0, aimed - dt * 2.0)
+				if aimed > 0.28:   # it felt that. gone, sideways
+					aimed = -0.7
+					var side := to.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
+					_dart(global_position + side * randf_range(2.5, 4.0) + Vector3(0, randf_range(-1.0, 1.0), 0) - chest, 8.5, 0.45)
+				elif dart_t <= 0.0:
+					var a := atan2(-to.z, -to.x) + randf_range(0.4, 2.2) * (1.0 if randf() < 0.5 else -1.0)
+					var out := randf_range(2.2, 5.5)
+					_dart(Vector3(cos(a) * out, randf_range(-0.3, 2.0), sin(a) * out), randf_range(4.5, 7.3), randf_range(0.25, 0.75))
+				goal = chest + dart_off
+				if rest <= 0.0 and far > 2.5 and far < 8.5 and _my_turn():
+					_fly_to("tell")
+					G.play("bat_shriek", global_position, 2.0, randf_range(0.9, 1.15))
+		"tell":
+			fly_spd = 0.0
+			accel = 32.0
+			flap = 34.0
+			if fly_t > BAT_TELL:
 				bit = false
-				var at: Vector3 = p.global_position + Vector3(0, 1.2, 0)
-				swoop_to = at + (at - global_position).normalized() * 1.5
-				_moth_to("swoop")
-		"swoop":
-			target = swoop_to
-			spd = MOTH_SWOOP
-			flap = 16.0
-			flutter = 0.0
-			if not bit and global_position.distance_to(p.global_position + Vector3(0, 1.1, 0)) < 1.2:
+				# a little off line, and it curves in
+				fly_v = to.normalized().rotated(Vector3.UP, randf_range(-0.4, 0.4)) * BAT_DIVE
+				_fly_to("dive")
+		"dive":
+			var d := fly_v.normalized()
+			var ang := d.angle_to(to)
+			if ang > 0.001:
+				d = d.slerp(to.normalized(), minf(1.0, BAT_TURN * dt / ang))
+			fly_v = d * BAT_DIVE
+			flap = 15.0
+			if far < 0.75:
 				bit = true
-				p.take_damage(17.0)
-			if bit or global_position.distance_to(swoop_to) < 0.4 or moth_t > 3.0:
-				rest = randf_range(1.0, 2.2)
-				_moth_to("circle")
-	if moth_state == "circle" and G.level.plan != null and not _los(p):
-		# no sight of you: come round through the doorways, under the frames
-		target = G.level.next_waypoint(global_position, p.global_position)
-		target.y = 1.8
+				p.take_damage(bite)
+				G.play("chomp", global_position, -6.0, 1.7)
+			if bit or ang > PI * 0.5 or fly_t > 1.6:
+				bat_gap = Engine.get_physics_frames() + randi_range(10, 55)
+				rest = randf_range(0.7, 2.8)
+				_dart(Vector3.ZERO, BAT_DIVE, 0.0)
+				_fly_to("past")
+		"past":   # on by and up
+			goal = global_position + Vector3(fly_v.x, 2.5, fly_v.z)
+			fly_spd = 6.5
+			accel = 12.0
+			if fly_t > 0.55:
+				_fly_to("hunt")
+		"perch":
+			if sees:
+				_fly_to("hunt")
+			goal = global_position + Vector3.UP
+			fly_spd = 4.0
+			if is_on_ceiling():
+				active = false
+				alarm = -1.0
+				lost = 0.0
+				fly_v = Vector3.ZERO
+				if _hang_up():
+					fly = "hang"
+					return
+			if fly_t > 4.0:   # no ceiling here
+				active = false
+				roost = global_position
+				roost.y = minf(roost.y, p.global_position.y + 3.0)
+				_fly_to("prowl")
+	if fly != "dive":
+		var want := (goal - global_position).limit_length(1.0) * fly_spd
+		want += Vector3(sin(t * 13.0 + seed_v), sin(t * 17.0) * 0.7, cos(t * 11.0 + seed_v)) * (0.3 if fly == "tell" else 1.3)
+		fly_v = fly_v.move_toward(want, accel * dt)
+	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
+	velocity = fly_v * ts + knock
+	var was := fly_v
+	move_and_slide()
+	if get_slide_collision_count() > 0 and fly in ["dive", "past", "prowl"] or (fly == "hunt" and sees and get_slide_collision_count() > 0):
+		fly_v = fly_v.bounce(get_slide_collision(0).get_normal()) * 0.6
+		dart_t = 0.0
+		if fly == "dive":
+			rest = randf_range(0.7, 2.0)
+			_fly_to("past")
+		elif fly == "prowl":
+			rest = 0.0
 	squeak_t -= dt
 	if active and squeak_t <= 0.0:
-		squeak_t = randf_range(0.7, 1.1)
-		G.play("flutter", global_position, -2.0, randf_range(0.85, 1.05))
-	var to := target - global_position
-	var want := to.limit_length(1.0) * spd
-	want += Vector3(sin(t * 3.1 + seed_v), sin(t * 4.7) * 0.8, cos(t * 2.6 + seed_v)) * flutter
-	knock = knock.move_toward(Vector3.ZERO, 8.0 * dt)
-	velocity = want * ts + knock
-	move_and_slide()
-	if moth_state in ["windup", "circle"]:
-		_face(flat.normalized())
-	else:
-		_face(Vector3(to.x, 0, to.z).normalized())
-	model.rotation.x = lerp_angle(model.rotation.x, pitch, minf(1.0, dt * 5.0))
-	if active:
-		eye_mat.emission_energy_multiplier = 9.0 if moth_state in ["windup", "swoop"] else 3.0
-	for w in wings:
-		w[0].rotation.z = w[1] * (0.12 + sin(t * flap - w[2]) * spread)
+		squeak_t = randf_range(0.25, 1.1)
+		if randf() < 0.45:
+			G.play("bat_chirp", global_position, -7.0, randf_range(0.85, 1.25))
+		else:
+			G.play("bat_flap", global_position, -3.0, randf_range(0.9, 1.25))
+	# nose where it's going (or at you), leaning into the turns
+	var nose := to if fly in ["tell", "dive"] else fly_v
+	if Vector2(nose.x, nose.z).length() > 0.5:
+		rotation.y = lerp_angle(rotation.y, atan2(-nose.x, -nose.z), minf(1.0, dt * 14.0))
+	var pull := (fly_v - was).dot(global_transform.basis.x) / maxf(dt, 0.001)
+	model.rotation.z = lerp_angle(model.rotation.z, clampf(-pull * 0.03, -0.9, 0.9), minf(1.0, dt * 9.0))
+	var tip := 0.75 if fly == "tell" else clampf(fly_v.y * 0.07, -0.7, 0.5)
+	model.rotation.x = lerp_angle(model.rotation.x, tip, minf(1.0, dt * 11.0))
+	eye_mat.emission_energy_multiplier = 9.0 if fly in ["tell", "dive"] else 3.0
+	_wings(flap, false, dt)
+
+
+func _fly_to(s: String) -> void:
+	fly = s
+	fly_t = 0.0
+
+
+func _dart(off: Vector3, spd: float, secs: float) -> void:
+	dart_off = off
+	fly_spd = spd
+	dart_t = secs
+
+
+## Straight up to whatever's overhead and hang off it. False if that's only sky.
+func _hang_up() -> bool:
+	var from := Vector3(global_position.x, maxf(0.5, global_position.y - 2.5), global_position.z)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.UP * 12.0, 1 | 16)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or hit["normal"].y > -0.7:
+		return false
+	global_position.y = hit["position"].y - BAT_HANG
+	return global_position.y > 1.6
+
+
+## Are you pointing the gun right at it?
+func _in_sights(p, far: float) -> bool:
+	var d: Vector3 = (global_position - p.cam.global_position).normalized()
+	return d.dot(-p.cam.global_transform.basis.z) > cos(atan(0.45 / maxf(far, 1.0)))
+
+
+## One dives at a time, so there's always just the one to deal with.
+func _my_turn() -> bool:
+	if Engine.get_physics_frames() < bat_gap:
+		return false
+	for e in G.main.enemies:
+		if e != self and is_instance_valid(e) and e.kind == Kind.BAT and e.fly in ["tell", "dive"]:
+			return false
+	return true
+
+
+## Shoulder and wrist. The wrist trails the shoulder, which is what makes it look like a wing.
+func _wings(rate: float, folded: bool, dt: float) -> void:
+	flap_ph += rate * dt
+	var a := 0.12 + sin(flap_ph) * 0.75
+	var b := -0.2 + sin(flap_ph - 1.1) * 0.65
+	if fly == "dive":   # half tucked
+		a = 0.35 + sin(flap_ph) * 0.2
+		b = -0.75
+	if not folded:
+		model.position.y = -sin(flap_ph) * 0.05
+	var k := 1.0 if folded else minf(1.0, dt * 40.0)
+	for i in wings.size():
+		var w: Array = wings[i]
+		# folded, the skin bunches up, and one wing goes over the other
+		w[0].scale.x = lerpf(w[0].scale.x, 0.62 if folded else 1.0, k)
+		w[1].scale.x = lerpf(w[1].scale.x, 0.6 if folded else 1.0, k)
+		if folded:
+			w[0].rotation.z = -1.0 - i * 0.12
+			w[1].rotation.z = -1.75
+			continue
+		w[0].rotation.z = lerpf(w[0].rotation.z, a, k)
+		w[1].rotation.z = lerpf(w[1].rotation.z, b, k)
 
 
 ## Walk toward goal along the floor plan.
@@ -935,6 +1155,7 @@ func _raccoon_fury(delta: float, dt: float, ts: float, p, dist: float) -> void:
 ## by the tail and throws it at you. The rats are real: they land, lie on their backs a moment,
 ## and come for you.
 func _ai_marmoset(_delta: float, dt: float, _ts: float, p, dist: float, flat: Vector3) -> void:
+	var off := global_position - _mm_rest()   # how far it's been knocked about
 	rig.step(dt)
 	mm_t -= dt
 	mm_twitch -= dt
@@ -944,69 +1165,110 @@ func _ai_marmoset(_delta: float, dt: float, _ts: float, p, dist: float, flat: Ve
 			mm_twitch = randf_range(0.5, 2.5)
 			rig.twitch(1, 0.8, randf() < 0.6)
 			_mm_pose("hang")
-		anchor += Vector3(sin(t * 0.3), 0, cos(t * 0.23)) * 0.15 * dt   # a slow drift, as if a breeze
 	else:
-		var face := atan2(-toward.x, -toward.z)
-		rotation.y = lerp_angle(rotation.y, face, minf(1.0, dt * 3.0))
+		rotation.y = lerp_angle(rotation.y, atan2(-toward.x, -toward.z), minf(1.0, dt * 3.0))
+		if mm_twitch <= 0.0:   # something works one limb at a time
+			mm_twitch = randf_range(0.5, 1.2)
+			rig.twitch(1, 0.7, mm_state != "swing")
 		match mm_state:
 			"hang":
-				if mm_twitch <= 0.0:   # something works one limb at a time
-					mm_twitch = randf_range(0.15, 0.6)
-					rig.twitch(1, 1.3, true)
 				if mm_t <= 0.0:
 					my_rats = my_rats.filter(func(r): return is_instance_valid(r) and not r.dying)
-					if shoot_cd <= 0.0 and _los(p) and dist < MM_RANGE and my_rats.size() < MM_RATS:
+					if not mm_threw and shoot_cd <= 0.0 and _los(p) and dist < MM_RANGE and my_rats.size() < MM_RATS:
 						mm_state = "windup"
-						mm_t = randf_range(0.6, 0.85)
-						rotation.y = face
+						mm_t = 0.8
 						_mm_pose("windup", true)
 						held_rat.visible = true
 						G.play("wail", global_position, 0.0, randf_range(0.85, 1.15))
-					elif randf() < 0.25:
-						mm_state = "drop"   # the lines let go
-						mm_t = randf_range(0.7, 1.1)
-						hang_to = MM_CANOPY - 0.6
-						swing.y = -6.0
-						rig.stiff = 6.0
-						_mm_pose("limp")
 					else:
-						mm_state = "hang"   # yanked somewhere else on its lines
-						mm_t = randf_range(0.35, 1.3)
-						var bearing := atan2(global_position.x - p.global_position.x, global_position.z - p.global_position.z) + randf_range(-1.0, 1.0)
-						var want: Vector3 = p.global_position + Vector3(sin(bearing), 0, cos(bearing)) * randf_range(7.0, 13.0)
-						var jump := Vector3(want.x - anchor.x, 0, want.z - anchor.z).limit_length(4.0)
-						anchor += jump
-						hang_to = randf_range(MM_CANOPY - 6.5, MM_CANOPY - 4.5)
-						rig.convulse(0.4)
-						G.play("swing", global_position, -10.0, 0.5)
-			"drop":
-				if mm_twitch <= 0.0:
-					mm_twitch = randf_range(0.2, 0.4)
-					rig.twitch(1, 0.6, false)
-				if mm_t <= 0.0:   # hauled back up, all at once
+						mm_threw = false
+						var to = _mm_next(p)
+						if to == null:   # hemmed in: stays put
+							mm_t = 0.8
+						else:
+							mm_state = "lean"
+							mm_t = MM_LEAN
+							mm_from = anchor
+							mm_to = to
+							_mm_pose("swing")
+							G.play("twig", global_position, -2.0, 0.6)
+			"lean":   # rocks back on the vine first, so you can see which way it's about to go
+				if mm_t <= 0.0:
+					mm_state = "swing"
+					mm_long = clampf(mm_from.distance_to(mm_to) / MM_PACE, 1.4, 2.6)
+					mm_t = mm_long
+					G.play("swing", global_position, -4.0, 0.4)
+			"swing":
+				if mm_t <= 0.0:
 					mm_state = "hang"
-					mm_t = randf_range(0.3, 0.8)
-					hang_to = MM_CANOPY - 5.0
-					swing.y = 9.0
-					rig.stiff = 70.0
-					_mm_pose("hang", true)
-					G.play("swing", global_position, -6.0, 0.4)
+					mm_t = 0.45
+					anchor = mm_to
+					_mm_pose("hang")
 			"windup":
-				rotation.y = face
-				if mm_twitch <= 0.0:
-					mm_twitch = 0.1
-					rig.twitch(1, 0.4, true)
 				if mm_t <= 0.0:
 					_mm_throw(p)
-	# dangling: a spring to the end of its lines, loose enough to swing
-	hang = move_toward(hang, hang_to, dt * (9.0 if hang_to > hang else 5.0))
-	var rest := anchor + Vector3(0, -hang, 0)
-	swing += ((rest - global_position) * 16.0 - swing * 2.0) * dt
 	knock = knock.move_toward(Vector3.ZERO, 20.0 * dt)
-	global_position += (swing + knock) * dt
-	model.rotation.x = clampf(swing.z * 0.06, -0.5, 0.5)
-	model.rotation.z = clampf(-swing.x * 0.06, -0.5, 0.5)
+	swing += (-off * 16.0 - swing * 4.0) * dt
+	off += (swing + knock) * dt
+	global_position = _mm_rest() + off
+	# its whole body hangs in line with the vine
+	var up := global_basis.inverse() * (_mm_pivot() - global_position)
+	model.rotation.x = clampf(atan2(up.z, up.y), -0.9, 0.9)
+	model.rotation.z = clampf(-atan2(up.x, up.y), -0.9, 0.9)
 	_draw_lines()
+
+
+## How far through the arc it is, 0 to 1: slow at the ends and quickest at the bottom, as a swing is.
+func _mm_along() -> float:
+	return 0.5 - 0.5 * cos(PI * clampf(1.0 - mm_t / mm_long, 0.0, 1.0))
+
+
+## Where it would be if nothing had knocked it about.
+func _mm_rest() -> Vector3:
+	match mm_state:
+		"lean":
+			var back := (mm_from - mm_to).normalized()
+			var k := sin(PI * 0.5 * clampf(1.0 - mm_t / MM_LEAN, 0.0, 1.0))
+			return mm_from + Vector3(0, -hang, 0) + (back * 0.5 + Vector3(0, 0.15, 0)) * k
+		"swing":
+			var f := _mm_along()
+			var back := (mm_from - mm_to).normalized()
+			return mm_from.lerp(mm_to, f) + Vector3(0, -hang - MM_DIP * 4.0 * f * (1.0 - f), 0) + (back * 0.5 + Vector3(0, 0.15, 0)) * (1.0 - f) * (1.0 - f)
+	return anchor + Vector3(0, -hang, 0)
+
+
+## Where its vine is tied. Straight overhead while it hangs, over the middle of the arc while it swings.
+func _mm_pivot() -> Vector3:
+	var mid := (mm_from + mm_to) * 0.5
+	match mm_state:
+		"lean":
+			return mm_from.lerp(mid, smoothstep(0.0, 1.0, 1.0 - mm_t / MM_LEAN))
+		"swing":
+			return mid.lerp(mm_to, smoothstep(0.75, 1.0, 1.0 - mm_t / mm_long))
+	return anchor
+
+
+## The other end of its next swing: round you to one side, then back to the other, at the same distance.
+## Only where there's open floor under the whole arc, so it never goes through a tree.
+func _mm_next(p):
+	var plan = G.level.plan
+	var me := anchor * Vector3(1, 0, 1)
+	var you: Vector3 = p.global_position * Vector3(1, 0, 1)
+	var out := me - you
+	var r := clampf(out.length(), 7.0, 12.0)
+	mm_side = -mm_side
+	for long in [MM_ARC, MM_ARC * 0.7, MM_ARC * 0.45]:
+		for sd in [mm_side, -mm_side]:
+			var at: Vector3 = you + out.normalized().rotated(Vector3.UP, sd * long / r) * r
+			at = me + (at - me).limit_length(MM_ARC * 1.3)
+			if at.distance_to(me) > 2.0 and (plan == null or plan.clear(me, at)):
+				mm_side = sd
+				return Vector3(at.x, anchor.y, at.z)
+	if plan != null:   # no room that way: along the trail to you, if you're a way off
+		var way: Vector3 = me + (plan.step_toward(me, you) - me).limit_length(MM_ARC)
+		if way.distance_to(me) > 2.0 and way.distance_to(you) > 5.0 and plan.clear(me, way):
+			return Vector3(way.x, anchor.y, way.z)
+	return null
 
 
 func _draw_lines() -> void:
@@ -1016,12 +1278,13 @@ func _draw_lines() -> void:
 	var r := lerpf(0.006, 0.02, high)
 	for l in lines:
 		var a: Vector3 = (l[1] as Node3D).global_position
-		var b: Vector3 = anchor + l[2]
+		var b: Vector3 = _mm_pivot() + l[2]
 		var d := b - a
 		var y := d.normalized()
 		var x := y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.FORWARD).normalized()
 		var z := x.cross(y)
-		(l[0] as MeshInstance3D).global_transform = Transform3D(Basis(x * r, y * d.length(), z * r), (a + b) * 0.5)
+		var w := 0.05 if l[1] == mm_hands[0] else r
+		(l[0] as MeshInstance3D).global_transform = Transform3D(Basis(x * w, y * d.length(), z * w), (a + b) * 0.5)
 
 
 ## The rat it was holding comes off its tail and at you: a real rat, on a lob that lands where
@@ -1044,12 +1307,14 @@ func _mm_throw(p) -> void:
 	G.play("swing", from, 0.0, 1.3)
 	shoot_cd = randf_range(1.8, 3.2)
 	mm_state = "hang"
-	mm_t = randf_range(0.4, 0.7)
+	mm_threw = true
+	mm_t = 0.6
 
 
 # ---------------------------------------------------------------- thrown rats
 
 const THROWN_G := 14.0
+const STUN := 1.0            # on its back this long
 
 
 ## In the air, tumbling. Whatever it hits first, you included, it lands.
@@ -1069,10 +1334,10 @@ func _fly(delta: float, ts: float, p) -> void:
 		_land()
 
 
-## On its back, legs in the air, for a moment. Then up and at you.
+## On its back, legs in the air, for a second. Then up and at you.
 func _land() -> void:
 	thrown = false
-	flipped = 0.2
+	flipped = STUN
 	velocity = Vector3(0, velocity.y if velocity.y < 0.0 else 0.0, 0)
 	model.rotation = Vector3(0, model.rotation.y, PI)
 	model.position.y = 0.6
@@ -1110,10 +1375,12 @@ func _watched(p) -> bool:
 	return false
 
 
-## Grazing until it sees you. Then: while it's on your screen it doesn't move at all, just stares.
-## Look away and it comes, faster than you can walk, with a twig snapping now and then.
-## Inside a few metres it lowers its antlers and lunges, and once it's lunging, looking at it
-## won't stop it. The ram throws you; it wheels off for half a second and comes again.
+## Grazing until it sees you. It's prey, and it knows what the gun is: catch it in the open and it
+## stares for a moment, then bolts for the nearest thing that will hide it from you. It waits there,
+## then comes again, faster than you can walk, with a twig snapping now and then. Look at it and
+## it's off to cover again. Turn your back and inside a few metres it lowers its antlers and lunges,
+## and once it's lunging, looking at it won't stop it. Corner it, with nowhere to hide, and it
+## lunges too. The ram throws you; it wheels off for half a second.
 func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3) -> void:
 	if not active:
 		head.rotation.x = lerp_angle(head.rotation.x, -0.9 + sin(t * 0.8) * 0.15, minf(1.0, dt * 3.0))   # head down, grazing
@@ -1122,6 +1389,9 @@ func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3)
 		return
 	# antlers down while it lunges
 	head.rotation.x = lerp_angle(head.rotation.x, -0.55 if lunge > 0.0 else 0.0, minf(1.0, dt * 10.0))
+	var seen := _watched(p)
+	seen_t = seen_t + dt if seen else 0.0
+	cover_t -= dt
 	if deer_back > 0.0:
 		deer_back -= dt
 		var away := -flat.normalized()
@@ -1130,22 +1400,54 @@ func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3)
 		_face(away)
 		_trot(dt, 12.0)
 		return
+	var goal: Vector3 = p.global_position
+	var spd := speed
 	if lunge > 0.0:
 		lunge -= dt
-	elif _watched(p):
-		velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
-		move_and_slide()
-		return   # not even turning its head
-	elif dist < DEER_LUNGE:
-		lunge = 0.9
-		G.play("stomp", global_position, 3.0, 1.3)
-	_walk(p.global_position, DEER_LUNGE_SPEED if lunge > 0.0 else speed, delta, dt, ts)
-	_trot(dt, 20.0 if lunge > 0.0 else 14.0)
+		spd = DEER_LUNGE_SPEED
+	else:
+		match deer_mode:
+			"stalk":
+				if seen:
+					if seen_t < DEER_STARE:
+						_deer_stand(delta, dt, flat)
+						return
+					_deer_bolt(p, dist)
+				elif dist < DEER_LUNGE:
+					_deer_lunge()
+			"bolt":
+				hide_t -= dt
+				stuck_t = stuck_t + dt if get_real_velocity().length() < 1.0 else 0.0
+				if Vector2(hide_at.x - global_position.x, hide_at.z - global_position.z).length() < 0.6 or (stuck_t > 0.2 and not seen):
+					deer_mode = "hide"
+					hide_t = randf_range(1.0, 2.4)
+				elif hide_t <= 0.0:   # it's taking too long
+					deer_mode = "stalk"
+				elif cover_t <= 0.0:   # you've moved: is that still out of your sight?
+					cover_t = 0.4
+					if not _covered(p, hide_at):
+						_deer_bolt(p, dist)
+			"hide":
+				hide_t -= dt
+				if seen and seen_t > 0.15:   # found it
+					_deer_bolt(p, dist)
+				elif hide_t <= 0.0 or (not seen and dist < DEER_LUNGE * 0.7):
+					deer_mode = "stalk"
+		if lunge > 0.0:
+			spd = DEER_LUNGE_SPEED
+		elif deer_mode == "bolt":
+			goal = hide_at
+			spd = DEER_BOLT_SPEED
+		elif deer_mode == "hide":
+			_deer_stand(delta, dt, flat)
+			return
+	_walk(goal, spd, delta, dt, ts)
+	_trot(dt, 20.0 if spd > speed else 14.0)
 	step_t -= dt
 	if step_t <= 0.0:
-		step_t = randf_range(0.25, 0.4) if lunge > 0.0 else randf_range(0.7, 1.4)
+		step_t = randf_range(0.25, 0.4) if spd > speed else randf_range(0.7, 1.4)
 		G.play("twig", global_position, -1.0, randf_range(0.8, 1.2))
-	if dist < 1.8:
+	if dist < 1.8 and deer_mode != "bolt":
 		p.take_damage(bite)
 		# thrown back and off your feet
 		var shove := flat.normalized() * 10.0
@@ -1156,24 +1458,116 @@ func _ai_deer(delta: float, dt: float, ts: float, p, dist: float, flat: Vector3)
 		deer_back = 0.5
 
 
+func _deer_stand(delta: float, dt: float, flat: Vector3) -> void:
+	velocity = Vector3(0, velocity.y - 20.0 * delta, 0)
+	move_and_slide()
+	_face(flat.normalized())
+	for l in legs:
+		l.rotation.x = lerpf(l.rotation.x, 0.0, minf(1.0, dt * 12.0))
+
+
+func _deer_lunge() -> void:
+	deer_mode = "stalk"
+	lunge = 0.9
+	path_t = 0.0
+	G.play("stomp", global_position, 3.0, 1.3)
+
+
+## Off to somewhere you can't see it. Nowhere to go and you're close: it comes at you instead.
+func _deer_bolt(p, dist: float) -> void:
+	var spot = _find_cover(p)
+	cover_t = 0.4
+	path_t = 0.0
+	if spot == null:
+		if dist < DEER_CORNERED:
+			_deer_lunge()
+			return
+		spot = _away_from(p)
+	if deer_mode != "bolt":
+		hide_t = 4.0
+		stuck_t = 0.0
+	deer_mode = "bolt"
+	hide_at = spot
+
+
+## Is this spot hidden from where you're stood? All of a deer, not just its middle.
+func _covered(p, at: Vector3) -> bool:
+	var eye: Vector3 = p.cam.global_position
+	var side := (at - eye).cross(Vector3.UP).normalized() * 0.4
+	var space := get_world_3d().direct_space_state
+	for q in [at + Vector3(0, 1.0, 0), at + Vector3(0, 1.0, 0) + side, at + Vector3(0, 1.0, 0) - side, at + Vector3(0, 1.75, 0)]:
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, q, 1 | 16)).is_empty():
+			return false
+	return true
+
+
+## The handiest bit of cover: a short run, not past you, and not so far off that it's out of the fight.
+func _find_cover(p):
+	var plan = G.level.plan
+	var best = null
+	var least := INF
+	var me := global_position * Vector3(1, 0, 1)
+	var you: Vector3 = p.global_position * Vector3(1, 0, 1)
+	for k in 40:
+		var an := k * TAU / 40.0 * 7.0 + randf() * 0.15   # seven times round, further out as it goes
+		var at := me + Vector3(sin(an), 0, cos(an)) * (2.0 + k * 0.3)
+		var off := at.distance_to(you)
+		if off < 5.0:
+			continue
+		var run := at.distance_to(me)
+		if plan != null:
+			if not plan.walkable(plan.at(at)):
+				continue
+			at = plan.pos(plan.at(at))
+		elif not _los_to(at):
+			continue
+		if run + maxf(0.0, off - 14.0) >= least or not _covered(p, at):
+			continue
+		if plan != null and not plan.clear(me, at):   # the long way round, if it has to go round
+			if not plan.nav.region.has_point(plan.at(me)) or plan.nav.is_point_solid(plan.at(me)):
+				continue
+			var way: Array = plan.nav.get_id_path(plan.at(me), plan.at(at))
+			if way.is_empty() or way.any(func(c): return plan.pos(c).distance_to(you) < 3.0):
+				continue
+			run = way.size()
+		elif Geometry3D.get_closest_point_to_segment(you, me, at).distance_to(you) < 3.0:
+			continue
+		var cost := run + maxf(0.0, off - 14.0)
+		if cost < least:
+			least = cost
+			best = at
+	return best
+
+
+## No cover anywhere: at least get further away.
+func _away_from(p) -> Vector3:
+	var plan = G.level.plan
+	var me := global_position * Vector3(1, 0, 1)
+	var out: Vector3 = (me - p.global_position * Vector3(1, 0, 1)).normalized()
+	for turn in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]:
+		var at: Vector3 = me + out.rotated(Vector3.UP, turn) * 6.0
+		if plan.clear(me, at) if plan != null else _los_to(at):
+			return at
+	return me
+
+
 func _trot(dt: float, rate: float) -> void:
 	for k in legs.size():
 		legs[k].rotation.x = sin(t * rate + k * PI * 0.5) * 0.5
 
 
-func _moth_to(s: String) -> void:
-	moth_state = s
-	moth_t = 0.0
-
-
-## Its eyes light up red, and the rest of the roost comes with it.
-func _moth_wake(stagger: float) -> void:
+## Up, eyes lit, and the ones hanging near it go too, each in its own time.
+func _bat_wake() -> void:
 	active = true
-	rest = 0.6 + stagger
+	lost = 0.0
+	G.play("bat_chirp", global_position, 1.0, randf_range(0.9, 1.1))
 	for e in eyes:
 		geo.erase(e)
 		e.material_override = eye_mat
-		e.scale = Vector3.ONE * 1.5
+		e.scale = Vector3.ONE * 1.4
+	for e in G.main.enemies:
+		if e != self and e.kind == Kind.BAT and not e.active and e.alarm < 0.0 and e.global_position.distance_to(global_position) < 5.0:
+			e.alarm = randf_range(0.1, 1.2)
 
 
 func _shoot(p, from: Vector3, spd: float) -> void:
@@ -1192,7 +1586,7 @@ func _face(dir: Vector3) -> void:
 
 
 func _los(p) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, -0.1 if kind == Kind.MOTH else 0.8, 0), p.global_position + Vector3(0, 1.5, 0), 1 | 16)   # a moth is up at the ceiling already
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, -0.1 if kind == Kind.BAT else 0.8, 0), p.global_position + Vector3(0, 1.5, 0), 1 | 16)   # a bat is up at the ceiling already
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
@@ -1203,14 +1597,8 @@ func _los_to(at: Vector3) -> bool:
 
 func _wake() -> void:
 	active = true
-	if kind == Kind.MOTH:
-		G.play("flutter", global_position, 4.0, 1.5)
-		_moth_wake(0.0)
-		var late := 0.0
-		for e in G.main.enemies:
-			if e != self and e.kind == Kind.MOTH and not e.active and e.global_position.distance_to(global_position) < 5.0:
-				late += 0.7
-				e._moth_wake(late)
+	if kind == Kind.BAT:
+		_bat_wake()
 	if kind == Kind.RAT:
 		startle = STARTLE
 		G.play("squeak", global_position, 0.0, 1.3)
@@ -1254,19 +1642,22 @@ func take_damage(d: float, dir: Vector3) -> void:
 		return
 	hp -= d
 	flash = 1.0
-	if kind == Kind.MOTH and not active:
-		_wake()   # shot before it saw you: the whole roost comes
+	if kind == Kind.BAT and not active:
+		_wake()   # hit in its sleep: the rest of them come
 	if kind == Kind.RACCOON:
 		_provoke()
 	if kind == Kind.MARMOSET:
 		rig.convulse(1.5)
 		swing += Vector3(randf_range(-3, 3), 4.0, randf_range(-3, 3))   # yanked when it's hit
 	active = true
+	if kind == Kind.DEER and lunge <= 0.0 and hp > 0.0:   # hurt: anywhere but here
+		deer_mode = "stalk"
+		_deer_bolt(G.player, global_position.distance_to(G.player.global_position))
 	var k := Vector3(dir.x, 0, dir.z)
 	if k.length() > 0.01:
 		knock = k.normalized() * (7.0 if kind == Kind.RAT else 0.0 if kind == Kind.DEER else 3.0)
 	G.play("hit", global_position, 0.0, randf_range(0.9, 1.2))
-	G.main.spawn_burst(global_position + Vector3(0, 0.6, 0), _fx_col(), 6, 4.0)
+	G.main.spawn_burst(global_position + Vector3(0, 0.0 if kind == Kind.BAT else 0.6, 0), _fx_col(), 6, 4.0)
 	if hp <= 0.0:
 		die()
 
@@ -1276,21 +1667,34 @@ func die() -> void:
 	G.kills += 1
 	G.main.enemies.erase(self)
 	G.play("death", global_position, 0.0, randf_range(0.8, 1.2))
-	var center := global_position + Vector3(0, 0.6, 0)
+	var center := global_position + Vector3(0, 0.0 if kind == Kind.BAT else 0.6, 0)
 	G.main.spawn_burst(center, _fx_col(), 26, 7.0)
 	if kind == Kind.SHROOM:
 		puff()   # so drop it from a distance
 	for k in carried:
 		G.main.spawn_bullet_pickup(global_position + Vector3(0, 0.4, 0), Vector3(randf_range(-2, 2), 2.0, randf_range(-2, 2)))
-	var floor_pos := Vector3(global_position.x, 0.0, global_position.z)
+	var floor_pos := _drop_spot()
 	var r := randf()
 	if kind == Kind.ROACH:
 		r *= 2.5   # there are always more of them
-	if r < 0.22:
+	if r < 0.12:
 		G.main.spawn_pickup("paint", floor_pos)
-	elif r < 0.4:
+	elif r < 0.22:
 		G.main.spawn_pickup("shroom", floor_pos)
 	queue_free()
+
+
+func _drop_spot() -> Vector3:
+	return Vector3(global_position.x, 0.0, global_position.z)
+
+
+## The big cat has its own script (big_cat.gd), which fills these in.
+func _setup() -> void:
+	pass
+
+
+func _ai_cat(_dt: float, _p) -> void:
+	pass
 
 
 func _fx_col() -> Color:

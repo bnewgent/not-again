@@ -8,6 +8,7 @@ const T := 0.5       # wall thickness
 const LAYOUT := preload("res://scripts/layout.gd")
 const SCREEN := preload("res://shaders/screen.gdshader")
 const SWIRL := preload("res://shaders/swirl.gdshader")
+const WATER := preload("res://shaders/water.gdshader")
 const FUNGUS := preload("res://shaders/fungus.gdshader")
 const BOSS := preload("res://scripts/boss.gd")
 
@@ -24,8 +25,10 @@ var m := {}
 var blocked := {}      # area -> floor already taken
 var flicker_lights: Array = []
 var high_lights: Array = []   # [light, energy], only shine when you're high
+var sun: DirectionalLight3D
 var fire_lights: Array = []   # campfires and lanterns, a soft flicker
 var signs: Array = []
+const SIGN_GAP := 3.0      # no two exit signs closer than this
 var open := {}         # every tile you can walk to
 var sealed := {}       # and the odd one you can't
 var t := 0.0
@@ -66,6 +69,8 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_house(i)
 			"woods":
 				_decor_woods(i)
+			"jungle":
+				_decor_jungle(i)
 		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(i)
 	var d: Vector2i = plan.areas[last]["in"]
@@ -99,6 +104,10 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = l
 		var base: float = light.get_meta("base")
 		light.light_energy = base * (0.15 if rng.randf() < 0.04 else 1.0)
+	if theme == "jungle":   # see DAY_SKY in main.gd
+		var day := clampf((G.fumes + G.trip) * 1.4, 0.0, 1.0)
+		sun.light_energy = 2.1 * (1.0 - 0.8 * day)
+		m["ray"].set_shader_parameter("strength", 0.075 * (1.0 - 0.6 * day))
 	if theme == "club":
 		_club_tick(delta)
 	elif theme == "carnival":
@@ -560,7 +569,43 @@ func _make_mats() -> void:
 			m["rock"] = G.neon_mat(Color(0.22, 0.22, 0.2), Color(0.5, 0.3, 1.0), 0.6, 0.0, 1.0, 0.8, 0.9)
 			for k in ["wall", "leaf0", "leaf1", "fern", "moss", "rock"]:
 				m[k].set_shader_parameter("blotch", 0.0)
-			m["water"] = _swirl_mat(Color(0.02, 0.035, 0.04), 0.8, 0.06, 0.04)
+			m["water"] = _water_mat(Color(0.02, 0.035, 0.04))
+		"jungle":
+			m["floor"] = G.neon_mat(Color(0.25, 0.19, 0.12), Color(1.0, 0.35, 0.5), 1.5, 0.0, 1.0, 0.95, 1.0)
+			m["wall"] = G.neon_mat(Color(0.06, 0.09, 0.04), Color(0.1, 0.9, 0.5), 2.5, 0.0, 1.0, 1.0, 1.0)
+			m["ceil"] = m["wall"]
+			m["door"] = G.neon_mat(Color(0.32, 0.2, 0.11), Color(1.0, 0.55, 0.15), 0.3, 0.0)
+			m["light"] = Color(1.0, 0.85, 0.5)
+			m["bark0"] = _fungus(Color(0.36, 0.31, 0.24), Color(1.0, 0.3, 0.1), 0.7, 0.0)
+			m["bark1"] = _fungus(Color(0.27, 0.26, 0.18), Color(1.0, 0.1, 0.6), 0.7, 0.0)
+			m["fin0"] = m["bark0"]
+			m["log"] = _fungus(Color(0.2, 0.15, 0.09), Color(1.0, 0.6, 0.1), 0.5, 0.0)
+			for k in ["bark0", "bark1", "log"]:
+				m[k].set_shader_parameter("glow", 0.55)
+			m["leaf0"] = G.neon_mat(Color(0.13, 0.21, 0.07), Color(0.3, 1.0, 0.1), 0.9, 0.0, 1.0, 0.8, 1.0)
+			m["leaf1"] = G.neon_mat(Color(0.09, 0.17, 0.07), Color(0.0, 1.0, 0.6), 0.9, 0.0, 1.0, 0.8, 1.0)
+			m["leaf2"] = G.neon_mat(Color(0.1, 0.16, 0.06), Color(0.6, 1.0, 0.1), 1.2, 0.0, 1.0, 0.9, 1.0)   # the canopy
+			m["fern"] = G.neon_mat(Color(0.15, 0.28, 0.06), Color(0.5, 1.0, 0.1), 0.4, 0.0, 1.0, 0.5, 0.8)
+			m["broad0"] = G.neon_mat(Color(0.14, 0.26, 0.09), Color(0.1, 1.0, 0.4), 0.45, 0.0, 1.0, 0.4, 0.45)
+			m["broad1"] = G.neon_mat(Color(0.25, 0.33, 0.12), Color(1.0, 0.9, 0.1), 0.45, 0.0, 1.0, 0.4, 0.45)
+			m["palm0"] = G.neon_mat(Color(0.14, 0.25, 0.06), Color(0.1, 1.0, 0.8), 0.5, 0.0, 1.0, 0.5, 0.6)
+			m["cane0"] = G.neon_mat(Color(0.3, 0.36, 0.1), Color(0.4, 1.0, 0.2), 0.45, 0.0, 1.0, 0.4, 0.5)
+			m["cane1"] = G.neon_mat(Color(0.4, 0.36, 0.17), Color(1.0, 0.8, 0.1), 0.45, 0.0, 1.0, 0.4, 0.5)
+			m["vine"] = G.neon_mat(Color(0.13, 0.15, 0.06), Color(1.0, 0.2, 0.8), 0.4, 0.0, 1.0, 0.7, 1.0)
+			m["petal0"] = G.neon_mat(Color(0.6, 0.06, 0.04), Color(1.0, 0.1, 0.3), 0.2, 0.0, 1.0, 0.2, 0.5)
+			m["petal1"] = G.neon_mat(Color(0.7, 0.35, 0.05), Color(1.0, 0.6, 0.0), 0.2, 0.0, 1.0, 0.2, 0.5)
+			m["moss"] = G.neon_mat(Color(0.14, 0.22, 0.05), Color(0.3, 1.0, 0.3), 0.5, 0.0, 1.0, 0.9, 1.0)
+			m["rock"] = G.neon_mat(Color(0.26, 0.26, 0.22), Color(0.5, 0.3, 1.0), 0.6, 0.0, 1.0, 0.8, 0.9)
+			m["stone"] = G.neon_mat(Color(0.33, 0.33, 0.27), Color(0.2, 0.9, 1.0), 0.55, 0.0, 1.0, 0.95, 0.95)
+			m["eye"] = G.neon_mat(Color(0.06, 0.06, 0.05), Color(1.0, 0.15, 0.1), 0.08, 0.0, 1.0, 0.3, 0.6)
+			for k in ["floor", "wall", "leaf0", "leaf1", "leaf2", "fern", "broad0", "broad1", "palm0", "cane0", "cane1", "vine", "moss", "rock", "stone", "petal0", "petal1", "eye"]:
+				m[k].set_shader_parameter("blotch", 0.0)
+			m["water"] = _water_mat(Color(0.035, 0.05, 0.025))
+			var ray := ShaderMaterial.new()
+			ray.shader = BEAM
+			ray.set_shader_parameter("color", Color(1.0, 0.93, 0.62))
+			ray.set_shader_parameter("strength", 0.05)
+			m["ray"] = ray
 	m["crate"] = G.neon_mat(Color(0.38, 0.24, 0.12), Color(1.0, 0.6, 0.1), 0.35, 0.0)
 	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.0, 1.0, 0.3, 0.6)
 	m["metal"] = G.neon_mat(Color(0.3, 0.31, 0.33), Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
@@ -568,6 +613,13 @@ func _make_mats() -> void:
 	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 0.0, 1.0, 0.6)
 	m["wood"] = G.neon_mat(Color(0.3, 0.18, 0.1), Color(1.0, 0.5, 0.2), 0.5, 0.0)
 	m["stem"] = G.neon_mat(Color(0.75, 0.7, 0.6), Color(1.0, 1.0, 1.0), 0.2, 0.0, 1.0, 0.3)
+
+
+func _water_mat(real: Color) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = WATER
+	mat.set_shader_parameter("real_color", real)
+	return mat
 
 
 func _swirl_mat(real: Color, ragged: float, lift: float, rough: float) -> ShaderMaterial:
@@ -782,6 +834,10 @@ func _signs() -> void:
 			var side := Vector3(absi(d.y), 0, absi(d.x)) * (r.size.x if d.y != 0 else r.size.y) * 0.5
 			_stake_lantern(mid - out * 0.6 + side * (1.0 if rng.randf() < 0.5 else -1.0) * 1.15)
 			continue
+		if theme == "jungle":   # a torch by every trail on
+			var side := Vector3(absi(d.y), 0, absi(d.x)) * (r.size.x if d.y != 0 else r.size.y) * 0.5
+			_torch(mid - out * 0.6 + side * (1.0 if rng.randf() < 0.5 else -1.0) * 1.15)
+			continue
 		var y := clampf(link["h"] + 0.32, 2.35, a["h"] - 0.2)
 		_sign(mid - out * 0.12 + Vector3(0, y, 0), -out, "", 1.0)
 		var l := OmniLight3D.new()
@@ -790,7 +846,7 @@ func _signs() -> void:
 		l.omni_range = 5.5
 		l.position = mid - out * 0.9 + Vector3(0, y - 0.1, 0)
 		here.add_child(l)
-	if theme in ["basement", "woods", "carnival", "house"]:
+	if theme in ["basement", "woods", "jungle", "carnival", "house"]:
 		return
 	# walk the route, and wherever no sign would be in view, hang one up ahead
 	var path: Array = plan.path
@@ -801,7 +857,7 @@ func _signs() -> void:
 			continue
 		var at := -1
 		for q in range(k + 3, k + 8):
-			if plan.areas[plan.tile[path[q]]]["type"] != "door" and plan.clear(plan.pos(path[k]), plan.pos(path[q]), 0.1, true):
+			if plan.areas[plan.tile[path[q]]]["type"] != "door" and plan.clear(plan.pos(path[k]), plan.pos(path[q]), 0.1, true) and _sign_room(plan.pos(path[q])):
 				at = q
 		if at < 0:
 			continue
@@ -814,6 +870,16 @@ func _signs() -> void:
 		if absi(right) > ahead:
 			arrow = "right" if right > 0 else "left"
 		_hang_sign(path[at], came, arrow)
+
+
+## Far enough from every other sign (and the exit's own) to hang another here.
+func _sign_room(p: Vector3) -> bool:
+	if p.distance_to(plan.pos(plan.path[-1])) < SIGN_GAP:
+		return false
+	for g in signs:
+		if Vector2(g["at"].x - p.x, g["at"].z - p.z).length() < SIGN_GAP:
+			return false
+	return true
 
 
 func _sign_in_view(c: Vector2i) -> bool:
@@ -878,6 +944,9 @@ func _area_lights(i: int) -> void:
 		return
 	if theme == "woods":
 		_woods_light(i)
+		return
+	if theme == "jungle":
+		_jungle_light(i)
 		return
 	if theme == "carnival":
 		_carnival_light(i)
@@ -2150,7 +2219,7 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	hinge.position = Vector3(-0.55, 0, 0.05)
 	hinge.rotation.y = -1.9
 	root.add_child(hinge)
-	var plain: bool = theme in ["basement", "cellar", "woods", "carnival", "house"]
+	var plain: bool = theme in ["basement", "cellar", "woods", "jungle", "carnival", "house"]
 	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if plain else m["metal"], true, hinge)
 	var label := Label3D.new()
 	label.font_size = 96
@@ -2232,6 +2301,73 @@ func _wkit() -> void:
 	rk.rings = 3
 	kit["rock"] = rk
 	kit["fern"] = _fern_mesh()
+	if theme != "jungle":
+		return
+	kit["broad"] = _frond_mesh(7, 8, 0.85, 1.0, 0.75, 0.19, 0.35, false)
+	kit["palm"] = _frond_mesh(11, 14, 2.7, 0.9, 1.9, 0.34, 0.05, true)
+	var cane := CylinderMesh.new()
+	cane.top_radius = 0.05
+	cane.bottom_radius = 0.05
+	cane.height = 1.0
+	cane.radial_segments = 7
+	cane.rings = 8
+	kit["cane"] = cane
+	var vine := CylinderMesh.new()
+	vine.top_radius = 0.022
+	vine.bottom_radius = 0.014
+	vine.height = 1.0
+	vine.radial_segments = 5
+	vine.rings = 4
+	kit["vine"] = vine
+	var fin := PrismMesh.new()
+	fin.left_to_right = 0.0
+	fin.size = Vector3(1.0, 1.0, 0.13)
+	kit["fin"] = fin
+	var petal := CylinderMesh.new()
+	petal.top_radius = 0.0
+	petal.bottom_radius = 0.06
+	petal.height = 0.26
+	petal.radial_segments = 5
+	petal.rings = 1
+	kit["petal"] = petal
+
+
+## Long leaves out of one point: n of them, reaching out, rising by lift and drooping at the tip.
+## `stalk` is how much of it is bare stem. Ragged makes every other bit narrow, like a palm.
+func _frond_mesh(n: int, segs: int, reach: float, lift: float, droop: float, wide: float, stalk: float, ragged: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in n:
+		var a := k * TAU / n + (0.25 if k % 2 == 0 else -0.1)
+		var dir := Vector3(sin(a), 0, cos(a))
+		var side := dir.cross(Vector3.UP).normalized()
+		var long := reach * (0.8 + 0.1 * float(k % 4))
+		var up := lift * (1.0 + 0.2 * float(k % 3))
+		var prev := Vector3.ZERO
+		var wp := 0.012
+		for j in range(1, segs + 1):
+			var f := float(j) / segs
+			var p := dir * long * f + Vector3(0, up * sin(f * PI * 0.6) - droop * f * f * f, 0)
+			var b := clampf((f - stalk) / (1.0 - stalk), 0.0, 1.0)
+			var wd := maxf(0.012, sin(pow(b, 0.7) * PI) * wide)
+			if ragged and j % 2 == 0:
+				wd *= 0.45
+			if j == segs:
+				wd = 0.0
+			var nrm := (p - prev).normalized().cross(-side).normalized()
+			# creased down the middle: the edges sit a bit higher than the rib
+			var e0 := nrm * wp * 0.35
+			var e1 := nrm * wd * 0.35
+			for tri in [[prev, p, prev + side * wp + e0], [prev + side * wp + e0, p, p + side * wd + e1], [prev, prev - side * wp + e0, p], [prev - side * wp + e0, p - side * wd + e1, p]]:
+				for v in tri:
+					st.set_normal(nrm)
+					st.add_vertex(v)
+				for v in [tri[0], tri[2], tri[1]]:
+					st.set_normal(-nrm)
+					st.add_vertex(v)
+			prev = p
+			wp = wd
+	return st.commit()
 
 
 ## Seven fronds arcing up and out from the middle, both sides drawn.
@@ -2266,10 +2402,14 @@ func _moon() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.72, 0.95)
 	moon.light_energy = 2.2 if theme == "woods" else 0.7   # cloud over the carnival
+	if theme == "jungle":   # no moon at all: the sun, through leaves
+		moon.light_color = Color(1.0, 0.92, 0.68)
+		moon.light_energy = 2.6
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 40.0
 	moon.rotation = Vector3(deg_to_rad(-68.0), deg_to_rad(rng.randf_range(0.0, 360.0)), 0)
 	add_child(moon)
+	sun = moon
 
 
 ## A tree. Most of them have no collider: they stand in the thicket at the edge.
@@ -2416,7 +2556,7 @@ func _log(r: Rect2i) -> void:
 	_fit(root)
 
 
-## Black water sober, a river of paint high.
+## Black water. High, the ripples light up.
 func _creek_water(i: int) -> void:
 	var a: Dictionary = plan.areas[i]
 	var cr: Dictionary = a["creek"]
@@ -2530,9 +2670,338 @@ func _stake_lantern(p: Vector3) -> void:
 	fire_lights.append(l)
 
 
+# ---------------------------------------------------------------- the jungle
+
+## A tree with roots like walls. They're solid: you can stand behind one.
+func _kapok(c: Vector3, rad: float, reach: float, hgt: float, collide: bool) -> void:
+	_wtrunk(c, rad, hgt, collide)
+	var body := _fit_body(here)
+	var n := rng.randi_range(4, 6)
+	var a0 := rng.randf() * TAU
+	for k in n:
+		var b := Basis(Vector3.UP, a0 + k * TAU / n + rng.randf_range(-0.2, 0.2))
+		var up := rng.randf_range(1.3, 3.2)
+		var out := reach * rng.randf_range(0.85, 1.0)
+		var xf := Transform3D(b * Basis.from_scale(Vector3(out, up, 1.0)), c + b * Vector3(rad * 0.75 + out * 0.5, 0, 0) + Vector3(0, up * 0.5 - 0.03, 0))
+		_wpush("fin0", xf)
+		if collide:
+			_fit_mesh(kit["fin"], xf, here, body)
+	if collide:
+		_walk_build(body)
+
+
+func _palm(c: Vector3, collide: bool) -> void:
+	var hgt := rng.randf_range(4.0, 7.5)
+	var lean := Vector3(rng.randf_range(-0.12, 0.12), 1.0, rng.randf_range(-0.12, 0.12)).normalized()
+	var q := Quaternion(Vector3.UP, lean)
+	var r := rng.randf_range(0.13, 0.19)
+	var xf := Transform3D(Basis(q) * Basis.from_scale(Vector3(r, hgt, r)), c + lean * (hgt * 0.5 - 0.1))
+	_wpush("bark1", xf)
+	if collide:
+		var body := _fit_body(here)
+		_fit_mesh(kit["bark"], xf, here, body)
+		_walk_build(body)
+	_wpush("palm0", Transform3D(Basis(q) * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), c + lean * (hgt - 0.15)))
+
+
+## Canes a hand's breadth apart. Nobody gets through, but a bullet might.
+func _bamboo(r: Rect2i, collide := true) -> void:
+	var body := _fit_body(here)
+	for x in range(r.position.x, r.end.x):
+		for y in range(r.position.y, r.end.y):
+			for k in 7:
+				var p := Vector3(x + (k % 3 + 0.5) / 3.0 + rng.randf_range(-0.1, 0.1), 0, y + (k / 3 + 0.5) / 3.0 + rng.randf_range(-0.1, 0.1))
+				if k == 6:
+					p.x = x + rng.randf_range(0.2, 0.8)
+				_cane(p, body if collide else [])
+	if collide:
+		_walk_build(body)
+
+
+func _cane(p: Vector3, body: Array) -> void:
+	var hgt := rng.randf_range(5.5, 10.0)
+	var w := rng.randf_range(0.7, 1.25)
+	var b := Basis.from_euler(Vector3(rng.randf_range(-0.035, 0.035), rng.randf() * TAU, rng.randf_range(-0.035, 0.035)))
+	var xf := Transform3D(b * Basis.from_scale(Vector3(w, hgt, w)), p + Vector3(0, hgt * 0.5 - 0.05, 0))
+	_wpush("cane%d" % (0 if rng.randf() < 0.8 else 1), xf)
+	if not body.is_empty():
+		_fit_mesh(kit["cane"], xf, here, body)
+	if rng.randf() < 0.5:
+		_wpush("broad1", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(0.8, 0.5, 0.8)), p + Vector3(0, hgt * rng.randf_range(0.45, 0.95), 0)), false)
+
+
+func _broad(p: Vector3, s: float) -> void:
+	_wpush("broad%d" % (0 if rng.randf() < 0.7 else 1), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.85, 1.2), s)), p), s > 1.3)
+	if rng.randf() < 0.12:   # in flower
+		var k := rng.randi() % 2
+		for j in 3:
+			_wpush("petal%d" % k, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.7, 0.7), 0, rng.randf_range(-0.7, 0.7))).scaled(Vector3.ONE * s), p + Vector3(0, s * (0.75 + j * 0.13), 0)), false)
+
+
+func _vine(p: Vector3, top: float, bottom: float) -> void:
+	var l := top - bottom
+	var b := Basis.from_euler(Vector3(rng.randf_range(-0.05, 0.05), rng.randf() * TAU, rng.randf_range(-0.05, 0.05)))
+	_wpush("vine", Transform3D(b * Basis.from_scale(Vector3(rng.randf_range(0.8, 1.8), l, 1.0)), p + Vector3(0, bottom + l * 0.5, 0)), false)
+
+
+func _canopy(at: Vector3, s: float) -> void:
+	_wpush("leaf2", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.5, s * 0.55, s * 1.5)), at))
+
+
+func _decor_jungle(i: int) -> void:
+	_wkit()
+	var a: Dictionary = plan.areas[i]
+	var h: float = a["h"]
+	var type: String = a["type"]
+	# the edges: a wall of green
+	for w in _walls_of(i, 0.3):
+		var n: Vector3 = w["n"]
+		var along: Vector3 = w["along"]
+		var span: float = w["len"]
+		var x := -span * 0.5 + rng.randf_range(0.2, 1.5)
+		while x < span * 0.5:
+			var at: Vector3 = w["mid"] + along * x
+			if type == "bamboo" or rng.randf() < 0.15:
+				for k in 5:
+					_cane(at + along * rng.randf_range(-0.6, 0.6) - n * rng.randf_range(-0.05, 0.25), [])
+				x += rng.randf_range(0.8, 1.4)
+			elif type == "palms" and rng.randf() < 0.4:
+				_palm(at - n * 0.1, false)
+				x += rng.randf_range(1.2, 2.4)
+			else:
+				var r := rng.randf_range(0.25, 0.75)
+				var out := rng.randf_range(-0.45, -0.1)
+				_wtrunk(at + n * out, r, h + rng.randf_range(1.0, 4.0), r + out > 0.3)
+				x += rng.randf_range(1.5, 3.2)
+		x = -span * 0.5
+		while x < span * 0.5:
+			var at: Vector3 = w["mid"] + along * x
+			_wbush(at + n * rng.randf_range(-0.3, 0.1), rng.randf_range(0.6, 1.2), rng.randf_range(0.8, 2.6))
+			_broad(at + along * 0.3 + n * rng.randf_range(-0.1, 0.25), rng.randf_range(0.7, 1.3))
+			if rng.randf() < 0.5:
+				_wfern(at + along * 0.5 + n * rng.randf_range(0.4, 0.9), rng.randf_range(0.7, 1.4))
+			if rng.randf() < 0.55:
+				_vine(at + n * rng.randf_range(0.0, 0.4), h, rng.randf_range(2.4, 6.0))
+			x += rng.randf_range(0.6, 1.2)
+		x = -span * 0.5
+		while x < span * 0.5:
+			_canopy(w["mid"] + along * x + n * rng.randf_range(-0.6, 2.0) + Vector3(0, h + rng.randf_range(-2.0, 1.0), 0), rng.randf_range(1.6, 2.8))
+			x += rng.randf_range(1.8, 3.2)
+	for q in plan.islands:
+		if q["area"] != i:
+			continue
+		var r: Rect2i = q["rect"]
+		var c := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+		match q["kind"]:
+			"kapok":
+				_kapok(c, rng.randf_range(0.6, 0.8), 0.85, h + rng.randf_range(2.0, 4.0), true)
+				for k in 3:
+					_canopy(c + Vector3(rng.randf_range(-2, 2), h + rng.randf_range(-1.0, 1.0), rng.randf_range(-2, 2)), rng.randf_range(2.5, 4.0))
+				for k in rng.randi_range(2, 5):
+					var an := rng.randf() * TAU
+					_vine(c + Vector3(sin(an), 0, cos(an)) * rng.randf_range(0.8, 2.2), h, rng.randf_range(2.2, 6.0))
+			"trunk":
+				_wtrunk(c, rng.randf_range(0.3, 0.42), h + rng.randf_range(1.0, 4.0), true)
+				_canopy(c + Vector3(0, h + rng.randf_range(-1.0, 1.0), 0), rng.randf_range(2.0, 3.2))
+			"palm":
+				_palm(c, true)
+				for k in rng.randi_range(0, 2):
+					_broad(c + Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6)), rng.randf_range(0.6, 1.1))
+			"bamboo":
+				_bamboo(r)
+			"bush":
+				for x in range(r.position.x, r.end.x):
+					for y in range(r.position.y, r.end.y):
+						# you can see over them: they hide a rat, not the room
+						_wbush(Vector3(x + 0.5, 0, y + 0.5), rng.randf_range(0.7, 0.95), rng.randf_range(0.9, 1.2), true, true)
+						if rng.randf() < 0.5:
+							_broad(Vector3(x + rng.randf(), rng.randf_range(0.1, 0.3), y + rng.randf()), rng.randf_range(0.7, 1.0))
+				if not bush_body.is_empty():
+					_walk_build(bush_body)
+				bush_body = []
+			"log":
+				_log(r)
+			"ruin":
+				_ruin(r)
+			"pillar":
+				_pillar(c)
+			"idol":
+				_idol(c, a["in"])
+	if a.has("creek"):
+		_creek_water(i)
+		_swamp(i)
+	# underfoot
+	var tiles := 0
+	for q in a["rects"] + a["alcoves"]:
+		tiles += q.get_area()
+	for k in tiles / 5:   # knee high, and next to nothing on the trail
+		var p := _any(i)
+		var lane: bool = plan.lane.has(plan.at(p))
+		if lane and rng.randf() < 0.85:
+			continue
+		if rng.randf() < 0.35:
+			_broad(p, rng.randf_range(0.35, 0.5 if lane else 0.7))
+		else:
+			_wfern(p, rng.randf_range(0.5, 1.0))
+	for k in tiles / 30:
+		var p := _any(i)
+		var s := rng.randf_range(0.2, 0.5)
+		_wpush("rock", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.4, s * 0.6, s)), p), false)
+	# overhead: patches of canopy with sky between, so the sun lands in pieces
+	for k in tiles / 34:
+		_canopy(_any(i) + Vector3(0, h + rng.randf_range(-0.8, 1.5), 0), rng.randf_range(1.6, 3.2))
+	for k in tiles / 30:
+		_vine(_any(i), h, rng.randf_range(3.4, 6.5))
+	_wflush()
+
+
+## What's left of a wall: big squared blocks, some gone, moss along the top.
+func _ruin(r: Rect2i) -> void:
+	var l := float(maxi(r.size.x, r.size.y)) - 0.1
+	var root := _long(r, Vector3(l, 2.0, 0.8))
+	var n := maxi(2, roundi(l / 0.95))
+	var bw := l / n
+	var tall := rng.randf_range(1.0, 4.2)
+	for k in n:
+		var x := -l * 0.5 + bw * (k + 0.5)
+		var up := clampi(roundi(tall + rng.randf_range(-1.3, 1.0)), 1, 4)
+		for j in up:
+			var b := _box(Vector3(bw - 0.02, 0.56, 0.74), Vector3(x, 0.28 + j * 0.57, rng.randf_range(-0.03, 0.03)), m["stone"], false, root)
+			if j == up - 1 and j > 0:
+				b.rotation.y = rng.randf_range(-0.12, 0.12)
+		if rng.randf() < 0.6:
+			_sphere(0.5, 1.0, Vector3(x, up * 0.57, 0), m["moss"], root).scale = Vector3(bw * 0.95, 0.14, 0.8)
+	_fit(root)
+	if rng.randf() < 0.7:
+		var at := root.transform * Vector3(rng.randf_range(-0.4, 0.4) * l, 0, 0.5)
+		_broad(at, rng.randf_range(0.7, 1.2))
+
+
+func _pillar(c: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = c
+	root.rotation.y = rng.randf() * TAU
+	here.add_child(root)
+	_box(Vector3(0.94, 0.22, 0.94), Vector3(0, 0.11, 0), m["stone"], false, root)
+	var n := rng.randi_range(2, 7)
+	for k in n:
+		_cyl(0.33, 0.35, 0.58, Vector3(rng.randf_range(-0.02, 0.02), 0.22 + 0.3 + k * 0.59, rng.randf_range(-0.02, 0.02)), m["stone"], false, root, 12)
+	if n >= 5:
+		_box(Vector3(0.9, 0.24, 0.9), Vector3(0, 0.34 + n * 0.59, 0), m["stone"], false, root)
+	else:
+		_sphere(0.5, 1.0, Vector3(0, 0.22 + n * 0.59, 0), m["moss"], root).scale = Vector3(0.66, 0.16, 0.66)
+	_fit(root)
+
+
+## Somebody, a long time ago, carved a very big rat. It watches the way in.
+func _idol(c: Vector3, d: Vector2i) -> void:
+	var root := Node3D.new()
+	root.position = c
+	root.rotation.y = atan2(-d.x, -d.y) + rng.randf_range(-0.15, 0.15)   # +Z is its face
+	here.add_child(root)
+	var st: Material = m["stone"]
+	_box(Vector3(2.7, 0.4, 2.7), Vector3(0, 0.2, 0), st, false, root)
+	_box(Vector3(2.2, 0.35, 2.2), Vector3(0, 0.57, 0), st, false, root)
+	_box(Vector3(1.45, 1.25, 1.1), Vector3(0, 1.4, -0.5), st, false, root)      # skull
+	_box(Vector3(1.2, 0.2, 0.5), Vector3(0, 1.98, -0.1), st, false, root).rotation.x = 0.25     # brow
+	_box(Vector3(1.05, 0.85, 0.6), Vector3(0, 1.28, 0.2), st, false, root)     # cheeks
+	_box(Vector3(0.78, 0.6, 0.55), Vector3(0, 1.24, 0.68), st, false, root)
+	_box(Vector3(0.5, 0.4, 0.5), Vector3(0, 1.22, 1.12), st, false, root)      # snout
+	_box(Vector3(0.2, 0.14, 0.1), Vector3(0, 1.37, 1.38), m["eye"], false, root)
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.11, 0.34, 0.09), Vector3(sx * 0.065, 0.9, 1.27), st, false, root)   # teeth
+		var ear := _cyl(0.3, 0.34, 0.16, Vector3(sx * 0.62, 2.1, -0.75), st, false, root, 16)
+		ear.rotation = Vector3(PI * 0.5, 0, -sx * 0.25)
+		var inner := _cyl(0.19, 0.19, 0.04, Vector3(sx * 0.62, 2.1, -0.66), m["eye"], false, root, 16)
+		inner.rotation.x = PI * 0.5
+		_sphere(0.12, 0.24, Vector3(sx * 0.5, 1.62, 0.42), m["eye"], root)
+		for k in 3:   # whiskers, cut into the cheek
+			_box(Vector3(0.03, 0.03, 0.4), Vector3(sx * 0.39, 1.12 + k * 0.11, 0.7), m["eye"], false, root).rotation.x = (1 - k) * 0.2
+	var moss := _sphere(0.5, 1.0, Vector3(0.1, 2.02, -0.6), m["moss"], root)
+	moss.scale = Vector3(1.25, 0.2, 0.9)
+	_fit(root)
+	for k in 5:
+		var an := rng.randf() * TAU
+		_broad(c + Vector3(sin(an), 0, cos(an)) * rng.randf_range(1.45, 1.8), rng.randf_range(0.5, 0.9))
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(1.0, 0.15, 0.1)
+	gl.light_energy = 0.0
+	gl.omni_range = 8.0
+	gl.position = root.transform * Vector3(0, 1.8, 1.8)
+	here.add_child(gl)
+	high_lights.append([gl, 2.5])
+
+
+## More standing water either side of the creek, lily pads on it.
+func _swamp(i: int) -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(4.2, 4.2)
+	pm.subdivide_width = 4
+	pm.subdivide_depth = 4
+	for k in 26:
+		var p := _any(i)
+		if not _fits(i, p, 1.3, true):
+			continue
+		p.y = 0.022 + k * 0.002
+		_mi(pm, p, m["water"]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for j in rng.randi_range(3, 8):
+			var an := rng.randf() * TAU
+			var r := rng.randf_range(0.12, 0.3)
+			var at := p + Vector3(sin(an), 0, cos(an)) * rng.randf_range(0.2, 1.3)
+			at.y = 0.045
+			_cyl(r, r, 0.012, at, m["broad0"], false, null, 11)
+			if rng.randf() < 0.15:
+				_wpush("petal%d" % (rng.randi() % 2), Transform3D(Basis.from_scale(Vector3(1.2, 0.5, 1.2)), at + Vector3(0, 0.06, 0)), false)
+
+
+## Shafts of sun where there's a hole overhead.
+func _jungle_light(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var n := 1 if plan.is_link(i) else clampi(roundi(a["main"].get_area() / 45.0), 2, 5)
+	for k in n:
+		if plan.is_link(i) and rng.randf() < 0.5:
+			continue
+		var p := _any(i)
+		var top := p + Vector3(rng.randf_range(-1.5, 1.5), 12.0, rng.randf_range(-1.5, 1.5))
+		var foot := p + (p - top).normalized() * 0.6
+		var l := top.distance_to(foot)
+		var cm := CylinderMesh.new()
+		cm.top_radius = rng.randf_range(0.25, 0.5)
+		cm.bottom_radius = cm.top_radius + 0.7
+		cm.height = l
+		cm.cap_top = false
+		cm.cap_bottom = false
+		var beam := _mi(cm, (top + foot) * 0.5, m["ray"])
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.basis = Basis(Quaternion(Vector3.UP, (top - p).normalized()))
+		var sp := SpotLight3D.new()
+		sp.light_color = Color(1.0, 0.9, 0.6)
+		sp.light_energy = 7.0
+		sp.spot_range = l + 2.0
+		sp.spot_angle = 9.0
+		sp.basis = Basis(Quaternion(Vector3.FORWARD, (p - top).normalized()))
+		sp.position = top
+		here.add_child(sp)
+
+
+## A bamboo pole with a burning rag on it: this way on.
+func _torch(p: Vector3) -> void:
+	_cyl(0.035, 0.045, 1.7, p + Vector3(0, 0.85, 0), m["cane1"], true, null, 8)
+	_cyl(0.075, 0.05, 0.2, p + Vector3(0, 1.75, 0), m["vine"], false, null, 8)
+	_cyl(0.0, 0.07, 0.3, p + Vector3(0, 1.98, 0), G.emat(Color(1.0, 0.45, 0.1), 5.0), false, null, 7)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.55, 0.22)
+	l.light_energy = 2.6
+	l.omni_range = 7.5
+	l.position = p + Vector3(0, 2.1, 0)
+	l.set_meta("base", 2.6)
+	here.add_child(l)
+	fire_lights.append(l)
+
+
 # ---------------------------------------------------------------- contents
 
-const MOTH_CHANCE := {"house": 0.35, "carnival": 0.3, "basement": 0.15, "laundry": 0.45, "club": 0.35, "theater": 0.25, "woods": 0.4}
+const BAT_CHANCE := {"house": 0.45, "carnival": 0.3, "basement": 0.3, "laundry": 0.3, "club": 0.3, "theater": 0.4, "woods": 0.4, "jungle": 0.4}
 
 ## How busy each area is, x0.5 to x2 its usual count: a random walk along the floor that
 ## drifts rather than jumps, so busy and quiet stretches come and go without any set pattern.
@@ -2549,6 +3018,8 @@ func _roll_heat() -> void:
 
 func _spawn_contents() -> void:
 	_roll_heat()
+	if theme == "jungle":   # one, for the whole floor, outside it
+		G.main.spawn_enemy(Enemy.Kind.CAT, Vector3.ZERO)
 	for i in range(1, plan.areas.size() - 1):
 		var a: Dictionary = plan.areas[i]
 		if a["type"] == "door":
@@ -2560,7 +3031,7 @@ func _spawn_contents() -> void:
 		_pockets(i)
 		_bear_traps(i)
 		for k in maxi(1, roundi(_size_k(i))):
-			var kinds := {"paint": 0.4, "shroom": 0.4, "ammo": 0.015}   # ammo basically never: go get your bullets back
+			var kinds := {"paint": 0.25, "shroom": 0.25, "ammo": 0.015}   # ammo basically never: go get your bullets back
 			for q in kinds.keys():
 				if rng.randf() < kinds[q]:
 					var ps = _spot(i, 0.4, true)
@@ -2611,6 +3082,8 @@ func _hall_enemies(i: int) -> void:
 			if p != null:
 				G.main.spawn_enemy(Enemy.Kind.RAT, p)
 				left -= 1
+	if rng.randf() < 0.12 * hk and not theme in OPEN_SKY:
+		_bat(_bat_spot(i), false)
 	var rs: Array = a["rects"]
 	for k in range(1, rs.size()):
 		if left <= 0 or rng.randf() > minf(0.9, 0.45 * hk):
@@ -2633,18 +3106,7 @@ func _room_enemies(i: int) -> void:
 		area += q.get_area()
 	var usual := area / 88.0 * (0.95 + 0.04 * floor_num) + rng.randf_range(-0.5, 0.8)
 	var left := clampi(roundi(usual * heat[i]), 1, 12)   # never an empty room
-	if area > 100 and rng.randf() < MOTH_CHANCE[theme]:
-		var mp = _lair(i, door, null)
-		if mp != null:
-			# a little swarm of two or three, roosting together
-			for k in rng.randi_range(2, 3):
-				G.main.spawn_enemy(Enemy.Kind.MOTH, mp + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.8, 0.8)))
-			left -= 2
-			if left > 0 and rng.randf() < 0.3:   # and a rat that keeps them company
-				var rp = _beside(i, mp, 1.5, 3.0)
-				if rp != null:
-					G.main.spawn_enemy(Enemy.Kind.RAT, rp)
-					left -= 1
+	left -= _bats(i, area)
 	left -= _woods_animals(i, door)
 	if i > 2 and theme != "woods" and rng.randf() < 0.12:
 		var rp = _hidden(i, door, null)   # the odd raccoon indoors too
@@ -2680,11 +3142,75 @@ func _room_enemies(i: int) -> void:
 					break
 
 
-## Out in the woods: a raccoon's den, a deer at the far edge. Returns how many.
-func _woods_animals(i: int, door: Vector3) -> int:
-	if theme != "woods":
+## Bats, never the same way twice: one on its own, a huddle of them, a few dotted about the whole
+## ceiling, over the way out, or already up and flying about. Returns how much of the room's
+## count they use up (they're small, so half each).
+func _bats(i: int, area: int) -> int:
+	if rng.randf() > BAT_CHANCE[theme] * clampf(heat[i], 0.7, 1.5):
 		return 0
+	var most := 2 if area < 60 else 3 if area < 110 else 5
 	var n := 0
+	var roll := rng.randf()
+	if theme in OPEN_SKY or roll < 0.2:   # up and about
+		n = rng.randi_range(1, mini(3, most))
+		for k in n:
+			_bat(_any(i) + Vector3(0, rng.randf_range(1.8, 2.8), 0), true)
+	elif roll < 0.4:   # just the one
+		n = 1
+		_bat(_bat_spot(i), false)
+	elif roll < 0.65:   # dotted about
+		n = rng.randi_range(2, most)
+		for k in n:
+			_bat(_bat_spot(i), false)
+	else:   # a huddle, now and then right over the way out
+		n = rng.randi_range(2, most)
+		var at: Vector3 = _bat_spot(i)
+		if roll > 0.85:
+			var d: Rect2i = plan.areas[i + 1]["rects"][0]
+			var out := Vector3(d.position.x + d.size.x * 0.5, 0, d.position.y + d.size.y * 0.5)
+			for tries in 30:
+				var p := _any(i)
+				if p.distance_to(out) < at.distance_to(out):
+					at = p
+		for k in n:
+			var p := at + Vector3(rng.randf_range(-0.9, 0.9), 0, rng.randf_range(-0.9, 0.9))
+			_bat(p if plan.area_at(p) == i else at, false)
+	return ceili(n * 0.5)
+
+
+func _bat_spot(i: int) -> Vector3:
+	var p := _any(i)
+	for tries in 12:
+		if _fits(i, p, 0.4, true):
+			break
+		p = _any(i)
+	return p
+
+
+## One bat. Asleep, it finds the ceiling by itself, and what's on the floor under it gives it away.
+func _bat(p: Vector3, up: bool) -> void:
+	G.main.spawn_enemy(Enemy.Kind.BAT, p if up else Vector3(p.x, 2.0, p.z))
+	if up:
+		G.main.enemies[-1].fly = "prowl"
+		return
+	if not m.has("guano"):
+		m["guano"] = G.neon_mat(Color(0.6, 0.58, 0.5), Color(0.6, 1.0, 0.3), 0.2, 0.0)
+	for k in rng.randi_range(4, 8):
+		var r := rng.randf_range(0.015, 0.055)
+		_cyl(r, r, 0.008, Vector3(p.x + rng.randfn(0.0, 0.16), 0.006, p.z + rng.randfn(0.0, 0.16)), m["guano"], false, null, 7)
+
+
+## Out in the woods: a raccoon's den, a deer at the far edge. In the jungle, marmosets up in the
+## canopy. Returns how many.
+func _woods_animals(i: int, door: Vector3) -> int:
+	var n := 0
+	if theme == "jungle" and plan.areas[i]["type"] in ["kapok", "bamboo", "ruins", "swamp", "palms"] and rng.randf() < 0.45:
+		var mp = _hidden(i, door, null)
+		if mp != null:
+			G.main.spawn_enemy(Enemy.Kind.MARMOSET, mp)
+			n += 1
+	if theme != "woods":
+		return n
 	if rng.randf() < 0.35:
 		var rp = _hidden(i, door, null)
 		if rp != null:
@@ -2757,7 +3283,7 @@ func _hidden(i: int, eye: Vector3, within):
 # ---------------------------------------------------------------- the club
 
 const BEAM := preload("res://shaders/beam.gdshader")
-const OPEN_SKY := ["woods", "carnival"]
+const OPEN_SKY := ["woods", "jungle", "carnival"]
 const CLUB_COLS := [Color(1.0, 0.1, 0.6), Color(0.15, 0.4, 1.0), Color(0.6, 0.15, 1.0), Color(0.1, 1.0, 0.8), Color(1.0, 0.45, 0.1)]
 const NEON_WORDS := ["NOT AGAIN", "LAST CALL", "NO RE-ENTRY", "DRINK WATER", "OPEN", "VIP", "HYDRATE", "EXIT?"]
 var beat_mats: Array = []   # shaders that keep time with the music

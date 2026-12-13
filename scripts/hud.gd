@@ -217,7 +217,7 @@ func _draw_controls(y: float) -> void:
 	var lines := [
 		"%s %s %s %s move   %s jump" % [n.call("move_forward"), n.call("move_left"), n.call("move_back"), n.call("move_right"), n.call("jump")],
 		"%s  fire revolver  (6 heavy bullets. go pick them back up.)" % n.call("fire"),
-		"%s  huff paint  (heals. gets you high: slow-mo, harder hits, ricochets)" % n.call("huff"),
+		"%s  huff paint  (heals. gets you high: slow-mo, harder hits, less pain, ricochets)" % n.call("huff"),
 		"%s  swing nail bat  (bat spores back at them)" % n.call("melee"),
 		"%s  swing the cylinder open / shut.  %s while open loads one round" % [n.call("reload"), n.call("fire")],
 		"%s go deeper   ESC pause (controls in there)   F11 fullscreen   M mute music" % n.call("interact"),

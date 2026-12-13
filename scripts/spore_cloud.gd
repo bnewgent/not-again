@@ -53,10 +53,13 @@ func _process(delta: float) -> void:
 	var high := clampf((G.fumes + G.trip) * 1.3, 0.0, 1.0)
 	var fade := clampf((LIFE - t) / 2.0, 0.0, 1.0)
 	var c := Color(0.62, 0.55, 0.36).lerp(col, high)
-	c.a = 0.3 * fade
+	# dim coloured smoke, not a lamp: there are 18 puffs on top of each other, so whatever one of them
+	# gives off, the middle of the cloud gives off many times over
+	c = c.lerp(col * 0.45, high)
+	c.a = lerpf(0.3, 0.22, high) * fade
 	mat.albedo_color = c
 	mat.emission = col
-	mat.emission_energy_multiplier = high * 0.8
+	mat.emission_energy_multiplier = high * 0.25
 	var d: float = global_position.distance_to(G.player.global_position + Vector3(0, 1.2, 0))
 	if d < REACH and t < LIFE - 1.0 and not G.player.dead:
 		if G.trip < 0.05:
@@ -64,3 +67,4 @@ func _process(delta: float) -> void:
 		G.trip = minf(1.0, G.trip + DOSE * delta)
 	if t > LIFE:
 		queue_free()
+

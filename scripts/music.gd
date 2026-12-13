@@ -15,7 +15,7 @@ extends Node
 
 ## area -> track
 const TRACKS := {"basement": "drive_s1", "laundry": "drive_s2", "club": "drive_s2", "carnival": "drive_s6", "house": "drive_s6", "theater": "drive_s3",
-		"cellar": "drive_s4", "woods": "drive_s5"}
+		"cellar": "drive_s4", "woods": "drive_s5", "jungle": "drive_s7"}
 const DEFAULT_TRACK := "drive_s1"
 const STEMS := ["drums", "bass", "keys", "lead"]
 const FIGHT_RANGE := 30.0   # an awake enemy further off than this doesn't count

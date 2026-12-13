@@ -10,3 +10,6 @@ Godot_v*_win64.exe
 tools/music/out/
 tools/music/an/
 tools/music/__pycache__/
+
+# exported game
+build/

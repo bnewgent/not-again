@@ -1,0 +1,31 @@
+{
+  "title": "NOT AGAIN",
+  "subtitle": "What's new, December 12",
+  "music": "drive_s7",
+  "shots": {
+    "jungle":      "--floor=6 --seed=1 --peace --walk --human --end=3600",
+    "jungle_high": "--floor=6 --seed=3 --peace --walk --human --fumes=0.75 --trip=0.3 --end=3600",
+    "bats":        "--floor=1 --seed=4 --bats --batwalk --batswing --end=1000",
+    "bats_high":   "--floor=1 --seed=4 --bats --batwalk --batswing --fumes=0.6 --end=1000",
+    "huff":        "--floor=3 --seed=4 --peace --late=0 --pan --end=1250",
+    "cloud":       "--floor=5 --seed=4 --peace --cloud=1 --away=4 --hold --fumes=0.5 --pan --end=420"
+  },
+  "sections": [
+    {"heading": "New floor:\nthe jungle", "clips": [
+      {"shot": "jungle", "from": 33.6, "to": 35.8, "gain": -6, "text": "Floor 6, right after the woods."},
+      {"shot": "jungle", "from": 43.5, "to": 45.8, "gain": -6, "text": "It's daytime, with big trees and thick plants."},
+      {"shot": "jungle_high", "from": 20.8, "to": 24.6, "gain": -6, "text": "The daylight fades when you're high."}]},
+    {"heading": "Bats replace\nthe moth", "clips": [
+      {"shot": "bats", "from": 0.2, "to": 3.1, "gain": -8, "text": "They sleep on the ceiling until a noise wakes them up."},
+      {"shot": "bats_high", "from": 3.0, "to": 7.5, "gain": -8, "text": "Then they fly around and dive at you."},
+      {"shot": "bats_high", "from": 8.8, "to": 12.8, "gain": -8, "text": "Dodge the dive, or hit them on the way in."}]},
+    {"heading": "Huffing is faster", "clips": [
+      {"shot": "huff", "from": 2.2, "to": 6.2, "gain": 10, "text": "A full can takes about 14 seconds. It used to take 20."},
+      {"shot": "huff", "from": 6.2, "to": 9.6, "gain": 10, "text": "You get the same healing and fumes from it."},
+      {"shot": "huff", "from": 9.6, "to": 12.8, "gain": 10, "text": "It has a new spray sound."}]},
+    {"heading": "Brightness", "clips": [
+      {"shot": "cloud", "from": 0.8, "to": 4.4, "text": "Spore clouds are dimmer, so you can see through them when you're high."},
+      {"shot": "jungle_high", "from": 13.0, "to": 16.0, "gain": -6, "text": "High fumes are slightly less bright."}]}
+  ],
+  "credits": ["Huffing sound by Everyday Cinematic Sounds"]
+}

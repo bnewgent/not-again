@@ -1,6 +1,7 @@
 extends StaticBody3D
 ## A bear trap lying open on the floor. Rusty and dark when you're sober, easy to miss;
-## the jaws light up when you're high. Step in it and it bites and holds you.
+## the jaws light up when you're high. Step in it and it bites and holds you, till you
+## look down and hit it with the bat, or it lets go by itself.
 ## Rats and roaches set it off too, and it kills them. Shoot it to snap it shut safely.
 
 const HOLD := 2.5

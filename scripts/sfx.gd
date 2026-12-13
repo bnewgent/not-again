@@ -1,6 +1,6 @@
 class_name Sfx
 extends RefCounted
-## Procedurally generated sound effects. No audio files needed (the music is in music/).
+## Procedurally generated sound effects. The only audio files are the spray can (sounds/) and the music (music/).
 
 const RATE := 22050
 
@@ -82,7 +82,7 @@ static func build_all() -> Dictionary:
 	# a round sliding into a chamber: brass clink + seat
 	d["load"] = wav(concat([add_noise(tone(0.05, 3200, 2900, 0, 50, 0.22), r, 0.15, 90, 0.95), buf(0.02),
 		add_noise(tone(0.05, 420, 300, 0, 60, 0.3), r, 0.3, 80, 0.5)]))
-	d["huff"] = wav(_huff(r))
+	d["huff"] = wav(_huff(r))   # the breath. the can itself is sounds/spray.ogg
 	d["shake"] = wav(_shake(r))
 	d["hit"] = wav(tone(0.13, 520, 240, 1, 18, 0.3))
 	d["death"] = wav(_death(r))
@@ -99,13 +99,17 @@ static func build_all() -> Dictionary:
 	d["ric"] = wav(add_noise(tone(0.3, 2600, 1700, 0, 12, 0.3), r, 0.3, 60, 0.7))
 	# brass settling on concrete: how you find a lost bullet
 	d["tink"] = wav(concat([tone(0.07, 3400, 3300, 0, 45, 0.25), tone(0.14, 4100, 4050, 0, 30, 0.14)]))
-	d["flutter"] = wav(_flutter())
+	d["bat_flap"] = wav(_bat_flap())
+	d["bat_chirp"] = wav(_bat_chirp(3, 0.028, 5200.0, 3600.0))
+	d["bat_shriek"] = wav(_bat_chirp(6, 0.05, 3300.0, 4700.0))
 	d["screech"] = wav(_screech())
 	d["stomp"] = wav(tone(0.22, 85, 38, 0, 16, 0.8))
 	d["chomp"] = wav(concat([tone(0.05, 900, 300, 2, 40, 0.5), tone(0.2, 130, 50, 1, 18, 0.6)]))
 	d["splat"] = wav(_splat())
 	d["wail"] = wav(_wail(r))
 	d["fizzle"] = wav(_fizzle())
+	d["cat_growl"] = wav(_cat_growl())
+	d["cat_scream"] = wav(_cat_scream())
 	d["thunk"] = wav(add_noise(tone(0.12, 150, 60, 0, 25, 0.7), r, 0.5, 40, 0.3))
 	# a stick breaking underfoot somewhere behind you
 	d["twig"] = wav(concat([add_noise(tone(0.03, 1600, 900, 1, 110, 0.15), r, 0.9, 140, 0.15), buf(0.04),
@@ -142,6 +146,55 @@ static func _huff(r: RandomNumberGenerator) -> PackedFloat32Array:
 		lp2 += (lp - lp2) * 0.5
 		var env := pow(sin(PI * k), 0.7)
 		s[i] = lp2 * env * 1.6 + sin(TAU * 90.0 * t) * env * 0.04
+	return s
+
+
+## A big cat, close: a chest full of gravel, each pulse of it separate, swelling. The hiss and the
+## mouth noise on top are what tell you which way to turn. Own noise source, as the wings have.
+static func _cat_growl() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 21
+	var dur := 1.15
+	var s := buf(dur)
+	var ph := 0.0
+	var lp := 0.0
+	var hp := 0.0
+	var b1 := 0.0
+	var b2 := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		ph += (31.0 + 9.0 * k + 3.0 * sin(t * 23.0)) / RATE
+		var pulse := exp(-fmod(ph, 1.0) * 4.5)   # vocal folds slapping, slow enough to hear each one
+		var nz := r.randf_range(-1.0, 1.0)
+		lp += (nz - lp) * 0.22
+		hp += (lp - hp) * 0.03
+		var x := (lp - hp) * 2.2 + sin(ph * TAU * 3.0) * 0.5 + sin(ph * TAU * 5.0) * 0.3
+		# the throat: one resonance, opening
+		var w := TAU * (420.0 + 330.0 * k) / RATE
+		b1 += w * (x * pulse - b2 - 0.35 * b1)
+		b2 += w * b1
+		var env := minf(1.0, t / 0.05) * (0.55 + 0.45 * k) * minf(1.0, (dur - t) / 0.12)
+		s[i] = tanh((b2 * 0.9 + b1 * 0.5 + x * pulse * 0.5 + nz * 0.06 * pulse) * 2.4) * env * 0.85
+	return s
+
+
+## The same animal letting go of it.
+static func _cat_scream() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 22
+	var dur := 0.6
+	var s := buf(dur)
+	var ph := 0.0
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		ph += (210.0 + 260.0 * sin(PI * minf(1.0, k * 1.5 + 0.1)) + 25.0 * sin(t * TAU * 38.0)) / RATE
+		var saw := fmod(ph, 1.0) * 2.0 - 1.0
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.45
+		var rough := 0.6 + 0.4 * sin(t * TAU * 46.0)
+		s[i] = tanh((saw * 0.7 + sin(ph * TAU * 2.0) * 0.4 + lp * 1.1) * rough * 1.8) * minf(1.0, t / 0.02) * pow(1.0 - k, 0.8) * 0.8
 	return s
 
 
@@ -276,18 +329,38 @@ static func _splat() -> PackedFloat32Array:
 	return s
 
 
-## Big soft wings. Own noise source so the other sounds stay exactly as they were.
-static func _flutter() -> PackedFloat32Array:
+## Leather wings, a few quick slaps. Own noise source so the other sounds stay exactly as they were.
+static func _bat_flap() -> PackedFloat32Array:
 	var r := RandomNumberGenerator.new()
 	r.seed = 5
-	var dur := 0.7
-	var s := buf(dur)
+	var s := buf(0.42)
 	var lp := 0.0
+	var lp2 := 0.0
 	for i in s.size():
 		var t := float(i) / RATE
-		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.12
-		s[i] = lp * pow(absf(sin(t * PI * 11.0)), 3.0) * sin(PI * t / dur) * 1.3
+		var nz := r.randf_range(-1.0, 1.0)
+		lp += (nz - lp) * 0.3
+		lp2 += (lp - lp2) * 0.05
+		var beat := fmod(t, 0.1)
+		s[i] = tanh((lp - lp2) * 2.2) * minf(1.0, beat * 250.0) * exp(-beat * 48.0) * (1.0 - t / 0.42) * 0.8
 	return s
+
+
+## Squeaks in a row, each sliding from f0 to f1, rough round the edges.
+static func _bat_chirp(n: int, each: float, f0: float, f1: float) -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 12 + n
+	var out := PackedFloat32Array()
+	for k in n:
+		var s := buf(each)
+		var ph := 0.0
+		for i in s.size():
+			var q := float(i) / s.size()
+			ph += (lerpf(f0, f1, q) * (1.0 + 0.05 * k) + r.randf_range(-500.0, 500.0)) / RATE
+			s[i] = (sin(ph * TAU) + 0.35 * sin(ph * PI)) * sin(PI * q) * 0.35
+		out.append_array(s)
+		out.append_array(buf(each * r.randf_range(0.25, 0.7)))
+	return out
 
 
 ## A bulb giving up.

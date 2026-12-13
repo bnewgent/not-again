@@ -74,6 +74,8 @@ void fragment() {
 	float g = hash(FRAGCOORD.xy + fract(TIME) * 100.0) - 0.5;
 	col += g * (0.035 + 0.05 * hi);
 	col *= 1.0 - 0.05 * hi * (0.5 + 0.5 * sin(FRAGCOORD.y * 3.14159));
+	// a touch less light right at the top. only that: the strobing is the point
+	col *= 1.0 - 0.08 * smoothstep(0.5, 1.0, hi);
 	// blackout
 	col *= 1.0 - blackout * 0.9;
 	col = mix(col, col * vec3(0.4, 0.1, 0.2), blackout * 0.5);

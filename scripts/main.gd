@@ -31,12 +31,13 @@ const SLOW_MIN := 0.45  # the slowest bullet time gets
 var phaser: AudioEffectPhaser
 var base_fog := Color(0.1, 0.06, 0.04)
 var base_ambient := 0.35
+const DAY_SKY := Color(0.55, 0.62, 0.45)   # what shows through the jungle canopy
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
 var rebinding := ""   # the action waiting for a key on the pause screen
 var devroom := ""      # "castle": Rook & Rot's castle with our enemies in it (play.bat castle)
-var woods_loop := false   # play.bat woods: every floor is a fresh woods, dying starts you in the woods again
+var woods_loop := false   # play.bat woods (or jungle): every floor is a fresh woods, dying starts you in the woods again
 var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
 var shot_path := ""
 var shot_frames := 0
@@ -56,6 +57,9 @@ func _ready() -> void:
 		elif a == "--start=woods":   # the woods, over and over
 			woods_loop = true
 			start_floor = 5
+		elif a == "--start=jungle":   # same for the jungle
+			woods_loop = true
+			start_floor = 6
 		elif a.begins_with("--start="):   # a normal game, just from a later floor
 			start_floor = maxi(1, a.substr(8).to_int())
 		else:
@@ -193,8 +197,14 @@ func _setup_canvas() -> void:
 
 
 func _apply_theme(theme: String) -> void:
-	env.background_color = Color(0.07, 0.09, 0.14) if theme == "woods" else Color(0.045, 0.04, 0.07) if theme == "carnival" else Color.BLACK   # night sky
+	env.background_color = Color(0.07, 0.09, 0.14) if theme == "woods" else DAY_SKY if theme == "jungle" else Color(0.045, 0.04, 0.07) if theme == "carnival" else Color.BLACK   # night sky
 	match theme:
+		"jungle":
+			# day, somewhere above the canopy. down here it's green haze and what the leaves let through
+			env.ambient_light_color = Color(0.66, 0.72, 0.56)
+			env.ambient_light_energy = 2.5
+			base_fog = Color(0.4, 0.47, 0.31)
+			env.fog_density = 0.026
 		"woods":
 			env.ambient_light_color = Color(0.4, 0.47, 0.6)
 			env.ambient_light_energy = 2.1
@@ -411,7 +421,7 @@ func _give_gun() -> void:
 # ---------------------------------------------------------------- spawning
 
 func spawn_enemy(kind: int, pos: Vector3) -> void:
-	var e := Enemy.new()
+	var e: Enemy = load("res://scripts/big_cat.gd").new() if kind == Enemy.Kind.CAT else Enemy.new()
 	e.kind = kind
 	e.position = pos + Vector3(0, 0.1, 0)
 	world.add_child(e)
@@ -478,8 +488,12 @@ func _process(delta: float) -> void:
 	player.cam.h_offset = randf_range(-sh, sh)
 	player.cam.v_offset = randf_range(-sh, sh)
 
-	env.ambient_light_energy = base_ambient
-	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5)
+	# daylight goes down as you come up, or the neon would be lost in it
+	var day := clampf((f + tr) * 1.4, 0.0, 1.0) if level != null and level.theme == "jungle" else 0.0
+	env.ambient_light_energy = base_ambient * (1.0 - 0.75 * day)
+	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5) * (1.0 - 0.82 * day)
+	if day > 0.0 or (level != null and level.theme == "jungle"):
+		env.background_color = DAY_SKY * (1.0 - 0.85 * day)
 	env.glow_intensity = 0.9 + f * 0.8
 
 	# bullet time drags the music down with the world
@@ -488,14 +502,15 @@ func _process(delta: float) -> void:
 	var real_dt := delta / maxf(Engine.time_scale, 0.01)
 	# smoothed in and out, so starting and stopping a huff fades instead of switching
 	huff_mix = move_toward(huff_mix, 1.0 if player.huffing and G.state == "play" else 0.0, real_dt * 1.4)
+	player.update_spray(player.huffing and G.state == "play" and not player.dead, real_dt)
 	# eased, and in octaves rather than hertz, so the muffle glides instead of snapping
 	lowpass.cutoff_hz = lerpf(20000.0, 700.0, clampf(bo, 0.0, 1.0)) * pow(0.55, smoothstep(0.0, 1.0, huff_mix))
 	# bullet time: front-loaded, so it's already useful half a second in (about 0.6x), then eases
-	# toward SLOW_MIN. let go and it hangs on for a bit (up to a second, for a 5 s huff) before it comes back
+	# toward SLOW_MIN. let go and it hangs on for a bit (up to a second, for half a can) before it comes back
 	var live: bool = G.state == "play" and not player.dead
 	if player.huffing and live:
-		slow_hold = minf(1.0, player.huff_held / 5.0)
-		slow_target = lerpf(1.0, SLOW_MIN, 1.0 - exp(-player.huff_held / 0.4))
+		slow_hold = minf(1.0, player.huff_held * Player.HUFF_PACE / 5.0)
+		slow_target = lerpf(1.0, SLOW_MIN, 1.0 - exp(-player.huff_held * Player.HUFF_PACE / 0.4))
 	elif slow_hold > 0.0 and live:
 		slow_hold = maxf(0.0, slow_hold - real_dt)
 		if slow_hold <= 0.0:
@@ -512,6 +527,8 @@ func _process(delta: float) -> void:
 
 	if shot_path != "":
 		_shot_tick()
+		if "--film" in OS.get_cmdline_user_args():
+			_film()
 
 
 # ---------------------------------------------------------------- debug screenshot
@@ -558,6 +575,7 @@ var shot_area := -1
 var shot_clock := 0
 var shot_last := 0
 var shot_worst := 0
+var deer_seen := 0
 var shot_look := ""   # "rat:2.0" - stand 2 m from the rat, facing it
 
 
@@ -591,6 +609,15 @@ func _start_shot() -> void:
 					var v := c - back
 					player.place(Vector3(back.x, player.global_position.y, back.z), atan2(-v.x, -v.z))   # looking at the middle
 					break
+	if "--idol" in args and level.plan != null:   # stood in front of the stone head
+		for q in level.plan.islands:
+			if q["kind"] == "idol":
+				var ar: Dictionary = level.plan.areas[q["area"]]
+				var c: Vector2 = Vector2(q["rect"].position) + Vector2(q["rect"].size) * 0.5
+				var back := Vector3(c.x, player.global_position.y, c.y) - Vector3(ar["in"].x, 0, ar["in"].y) * 4.2
+				player.place(back, atan2(-float(ar["in"].x), -float(ar["in"].y)))
+				shot_yaw = player.yaw
+				break
 	if "--pacing" in args and level.plan != null:   # each area's heat and how many are in it
 		var per := {}
 		for e in enemies:
@@ -639,13 +666,14 @@ func _start_shot() -> void:
 			for e in enemies.duplicate():
 				e.queue_free()
 			enemies.clear()
-			var k: int = {"rat": Enemy.Kind.RAT, "moth": Enemy.Kind.MOTH, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH,
+			var k: int = {"rat": Enemy.Kind.RAT, "bat": Enemy.Kind.BAT, "shroom": Enemy.Kind.SHROOM, "roach": Enemy.Kind.ROACH,
 				"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "marmoset": Enemy.Kind.MARMOSET}[hit_kind]
 			var at: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -5.0)
-			spawn_enemy(k, Vector3(at.x, 0.1 if k != Enemy.Kind.MOTH else 2.5, at.z))
+			spawn_enemy(k, Vector3(at.x, 0.1 if k != Enemy.Kind.BAT else 2.2, at.z))
 			enemies[-1].active = true
-			if k == Enemy.Kind.MOTH:
-				enemies[-1]._moth_wake(0.0)
+			if k == Enemy.Kind.BAT:
+				enemies[-1].fly = "hunt"
+				enemies[-1]._bat_wake()
 	if "--count-traps" in args:
 		var n := 0
 		for c in level.find_children("*", "StaticBody3D", true, false):
@@ -660,6 +688,14 @@ func _start_shot() -> void:
 			bt.global_position = player.global_position * Vector3(1, 0, 1) + fw * Vector3((k - 1) * 1.1, 0, -3.0 - absf(k - 1) * 0.6)
 		if "--trapwalk" in args:
 			player.bot_wish = fw * Vector3(0, 0, -1)
+		if "--trapbat" in args:   # swing at it 0.5 s after it bites
+			get_tree().create_timer(1.5).timeout.connect(func() -> void:
+				player.swing())
+			get_tree().create_timer(1.75).timeout.connect(func() -> void: print("[%s] swinging straight ahead doesn't free you" % ("Pass" if player.trapped > 0.0 else "Fail")))
+			get_tree().create_timer(2.2).timeout.connect(func() -> void:
+				player.pitch = -1.2
+				player.swing())
+			get_tree().create_timer(2.45).timeout.connect(func() -> void: print("[%s] looking down and swinging does" % ("Pass" if player.trapped <= 0.0 else "Fail")))
 	if "--bullets" in args:   # a few dropped rounds just out of grabbing range
 		for k in 5:
 			spawn_bullet_pickup(player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3((k - 2) * 0.9, 0.3, -4.5 - k * 0.4), Vector3.ZERO)
@@ -669,10 +705,31 @@ func _start_shot() -> void:
 			for e in enemies.duplicate():
 				e.queue_free()
 			enemies.clear()
-			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "marmoset": Enemy.Kind.MARMOSET}[a.substr(10)]
+			var kk: int = {"raccoon": Enemy.Kind.RACCOON, "deer": Enemy.Kind.DEER, "marmoset": Enemy.Kind.MARMOSET, "bat": Enemy.Kind.BAT, "cat": Enemy.Kind.CAT}[a.substr(10)]
 			var at: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.2 if kk != Enemy.Kind.DEER else -4.5)
 			spawn_enemy(kk, at)
 			enemies[-1].rotation.y = shot_yaw + PI * 0.75
+			if kk == Enemy.Kind.CAT:   # stood there. --leap: stretched out
+				var ct = enemies[-1]
+				ct.set_physics_process(false)
+				ct.global_position = at + fwd * Vector3(0, 0.6 if "--leap" in args else 0.0, 0.4)
+				ct.model.visible = true
+				if "--front" in args:
+					ct.rotation.y = shot_yaw + PI * 0.9
+				for k in 2:
+					if "--leap" in args:
+						ct._pose(1.75, -0.25, -1.1, 0.5, 0.1, -0.75, 0.05, 1.0)
+					else:
+						ct._pose(0.1, -0.1, 0.15, -0.3, -0.05, -0.3, -0.08, 1.0)
+			if kk == Enemy.Kind.BAT:   # held still, wings out; --asleep for hanging up
+				var bt = enemies[-1]
+				bt.set_physics_process(false)
+				bt.global_position = at + fwd * Vector3(0, 1.65, 1.6)
+				bt._wings(0.0, "--asleep" in args, 1.0)
+				if "--front" in args:
+					bt.rotation.y = shot_yaw + PI * 0.15
+				if "--asleep" in args:
+					bt.model.rotation.x = -PI * 0.5
 			for b in args:
 				if b.begins_with("--mmpose=") and kk == Enemy.Kind.MARMOSET:   # hold it in a pose to look at
 					enemies[-1].mm_twitch = 999.0
@@ -680,7 +737,6 @@ func _start_shot() -> void:
 					enemies[-1].held_rat.visible = b.substr(9) == "windup"
 					var mm = enemies[-1]   # lowered to eye height, to look it in the face
 					mm.hang = Enemy.MM_CANOPY - 0.9
-					mm.hang_to = mm.hang
 					mm.global_position = mm.anchor + Vector3(0, -mm.hang, 0)
 					mm.rotation.y = shot_yaw + PI   # facing you
 			var l := OmniLight3D.new()
@@ -701,7 +757,14 @@ func _start_shot() -> void:
 		for e in enemies.duplicate():
 			e.queue_free()
 		enemies.clear()
-		spawn_enemy(Enemy.Kind.DEER, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -9.0))
+		var spot: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -9.0)
+		if level.plan != null:   # on open floor you can see, whichever way that is
+			for k in 64:
+				var q: Vector3 = player.global_position * Vector3(1, 0, 1) + fwd.rotated(Vector3.UP, k * TAU / 16.0) * Vector3(0, 0, -9.0 + k / 16)
+				if level.plan.clear(player.global_position, q):
+					spot = q
+					break
+		spawn_enemy(Enemy.Kind.DEER, spot)
 		enemies[-1].active = true
 	if "--marmoset" in args:   # one 8 m ahead, awake, throwing. you stand still and take it
 		peace = false
@@ -718,11 +781,27 @@ func _start_shot() -> void:
 		spawn_enemy(Enemy.Kind.RACCOON, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(0, 0, -3.0))
 		enemies[-1].active = true
 		enemies[-1]._provoke()
-	if "--moths" in args:   # a roost of three a little way ahead of you
+	if "--bats" in args:   # four asleep on the ceiling ahead; a gunshot at 1 s. --batwalk strafes, --batswing swings at each dive
 		peace = false
-		var ahead: Vector3 = player.global_position + Basis(Vector3.UP, shot_yaw) * Vector3(0, 0, -6.0)
-		for k in 3:
-			spawn_enemy(Enemy.Kind.MOTH, ahead + Vector3(k * 0.6 - 0.6, 0, 0))
+		for e in enemies.duplicate():
+			e.queue_free()
+		enemies.clear()
+		for k in 4:
+			spawn_enemy(Enemy.Kind.BAT, player.global_position * Vector3(1, 0, 1) + fwd * Vector3(k * 0.9 - 1.4, 2.0, -6.0))
+	if "--cat" in args:   # nothing but the big cat, and it doesn't hang about. --cataim: turn and shoot it (--slow: half a second later than you'd need to)
+		peace = false
+		for e in enemies.duplicate():
+			if e.kind != Enemy.Kind.CAT:
+				enemies.erase(e)
+				e.queue_free()
+		for e in enemies:
+			e.wait = 1.0
+	if "--batcount" in args:
+		_bat_count()
+	if "--floorcount" in args:
+		_floor_count()
+	if "--bathide" in args:   # one after you, then you vanish a long way off: it should roost again
+		get_tree().create_timer(3.0).timeout.connect(func() -> void: player.global_position += Vector3(0, 60, 0))
 	shot_combat = "--combat" in args
 	if "--pausemenu" in args:   # pause, flip invert, rebind jump to K, check it took
 		var tr := get_tree()
@@ -743,6 +822,164 @@ func _start_shot() -> void:
 		spawn_enemy(Enemy.Kind.SHROOM, cp + Vector3(1.5, 0, -1.5))
 
 
+var bat_log := {"dives": 0, "bites": 0, "far": 0.0, "top": 0.0}
+var bat_was := {}
+
+## --batcount: 25 floors of this theme. Where do they end up?
+func _bat_count() -> void:
+	var tot := {"floors": 0, "none": 0, "asleep": 0, "up": 0, "stuck": 0, "low": 0, "most": 0}
+	peace = true
+	for k in 25:
+		load_floor(shot_floor)
+		peace = true
+		for f in 20:
+			await get_tree().physics_frame
+		var bats := enemies.filter(func(e): return e.kind == Enemy.Kind.BAT)
+		var at := bats.map(func(e): return e.global_position)
+		for f in 270:   # long enough that one just hovering has moved on
+			await get_tree().physics_frame
+		tot["floors"] += 1
+		tot["none"] += 1 if bats.is_empty() else 0
+		tot["most"] = maxi(tot["most"], bats.size())
+		for b in bats.size():
+			if bats[b].fly == "hang":
+				tot["asleep"] += 1
+				tot["low"] += 1 if bats[b].global_position.y < 1.9 else 0
+			else:
+				tot["up"] += 1
+				tot["stuck"] += 1 if bats[b].global_position.distance_to(at[b]) < 0.15 else 0
+	print("[Info] floor %d bats: %s" % [shot_floor, str(tot)])
+	get_tree().quit()
+
+
+## --floorcount: 30 of each floor, without playing them. How close do the exit signs get, how much of
+## the route has none in view, and how much healing is there to find?
+func _floor_count() -> void:
+	for fl in range(1, 8):
+		if fl == 4:   # the boss
+			continue
+		var close := 0
+		var nearest := INF
+		var n_signs := 0
+		var blind := 0
+		var longest := 0
+		var cells := 0
+		var heals := 0
+		var foes := 0
+		for k in 30:
+			seed(fl * 1000 + k)
+			load_floor(fl)
+			var sg: Array = level.signs
+			n_signs += sg.size()
+			for a in sg.size():
+				for b in range(a + 1, sg.size()):
+					var d := Vector2(sg[a]["at"].x - sg[b]["at"].x, sg[a]["at"].z - sg[b]["at"].z).length()
+					nearest = minf(nearest, d)
+					close += 1 if d < Level.SIGN_GAP else 0
+			var run := 0
+			for c in range(3, level.plan.path.size() - 8):
+				cells += 1
+				run = 0 if level._sign_in_view(level.plan.path[c]) else run + 1
+				blind += 1 if run > 0 else 0
+				longest = maxi(longest, run)
+			heals += world.get_children().filter(func(c): return c is Pickup and c.kind != "ammo").size()
+			foes += enemies.size()
+			await get_tree().process_frame
+		print("[Info] floor %d %s: %.1f signs, %d pairs under %.0f m (nearest %.1f), route with none in view %.1f%% (longest %d m) | healing lying about %.1f, enemies %.1f" % [
+			fl, level.theme, n_signs / 30.0, close, Level.SIGN_GAP, nearest, 100.0 * blind / maxi(cells, 1), longest, heals / 30.0, foes / 30.0])
+	get_tree().quit()
+
+
+var cat_seen := ""
+
+func _cat_test() -> void:
+	var args := OS.get_cmdline_user_args()
+	for e in enemies:
+		if e.kind != Enemy.Kind.CAT:
+			continue
+		if "--cat" in args:   # --catwatch: just the printout, at its own pace
+			e.wait = minf(e.wait, 1.5)
+		if e.st != cat_seen:
+			var to: Vector3 = e.global_position - player.global_position
+			var off := rad_to_deg(absf(wrapf(atan2(-to.x, -to.z) - player.yaw, -PI, PI)))
+			print("[Info] t=%.2fs %s -> %s, %.1f m off, %.0f degrees from where you're looking; your hp %.0f, its hp %.0f  %s" % [shot_frames / 60.0, cat_seen, e.st, to.length(), off, player.hp, e.hp, str(e.tally)])
+			if cat_seen == "land":
+				player.hp = player.max_hp
+			cat_seen = e.st
+			if e.st == "growl" and "--catshot" in args:
+				get_tree().create_timer(0.5).timeout.connect(func() -> void:
+					if "--look" in args:
+						get_viewport().get_texture().get_image().save_png(shot_path.replace(".png", "_%d.png" % e.tally["growls"])))
+		if e.st in ["growl", "leap"] and ("--look" in args or "--cataim" in args):
+			var d: Vector3 = e.global_position + Vector3(0, 0.95, 0) - e.wall_n * -0.6 - player.cam.global_position
+			if e.st == "leap":
+				d = e.global_position + Vector3(0, 0.8, 0) - player.cam.global_position
+			if e.st_t > 0.3 or e.st == "leap":
+				player.yaw = lerp_angle(player.yaw, atan2(-d.x, -d.z), 0.25)
+				player.pitch = lerpf(player.pitch, atan2(d.y, Vector2(d.x, d.z).length()), 0.25)
+			if "--cataim" in args and (e.st == "leap" if "--slow" in args else e.st_t > 0.8) and player.fire_cd <= 0.0:
+				player.chamber = 6
+				player.fire()
+
+
+func _bat_test() -> void:
+	var args := OS.get_cmdline_user_args()
+	if shot_frames == 60:
+		for e in enemies:
+			e.hear(player.global_position)
+	if "--batwalk" in args:
+		player.bot_wish = Basis(Vector3.UP, shot_yaw) * Vector3(1.0 if (shot_frames / 50) % 2 == 0 else -1.0, 0, 0)
+	for e in enemies:
+		if e.kind != Enemy.Kind.BAT:
+			continue
+		if e.fly == "dive" and bat_was.get(e, "") == "tell":
+			bat_log["dives"] += 1
+		if e.fly == "past" and bat_was.get(e, "") == "dive" and e.bit:
+			bat_log["bites"] += 1
+		if e.fly == "dive" and "--batswing" in args and ("--film" not in args or shot_frames > 540):   # on film, dodge for a while first
+			player.yaw = atan2(player.global_position.x - e.global_position.x, player.global_position.z - e.global_position.z)
+			player.pitch = 0.1
+			if e.global_position.distance_to(player.cam.global_position) < 3.6:
+				player.swing()
+		bat_was[e] = e.fly
+		if e.active:
+			bat_log["top"] = maxf(bat_log["top"], e.velocity.length())
+			bat_log["far"] = maxf(bat_log["far"], e.global_position.distance_to(player.global_position))
+	if "--film" in args:   # keep the nearest one in shot
+		var near = null
+		for e in enemies:
+			if e.kind == Enemy.Kind.BAT and (near == null or e.global_position.distance_squared_to(player.global_position) < near.global_position.distance_squared_to(player.global_position)):
+				near = e
+		if near != null:
+			var to: Vector3 = near.global_position - player.cam.global_position
+			player.yaw = atan2(-to.x, -to.z)
+			player.pitch = clampf(atan2(to.y, Vector2(to.x, to.z).length()), -0.3, 0.6)
+	if not "--mortal" in args:
+		player.hp = 100.0
+	if shot_frames % 60 == 0:
+		print("[Info] t=%.0fs %s | %s hp=%.0f" % [shot_frames / 60.0, ", ".join(enemies.map(func(e): return "%s y%.1f" % [e.fly, e.global_position.y])), str(bat_log), player.hp])
+
+
+var film_yaw := INF
+var film_pitch := 0.0
+
+## --film: for footage (tools/changelog). No music (the video has its own), no floor name, and the
+## test bots turn their head like a person would instead of snapping round.
+func _film() -> void:
+	mus.muted = true
+	hud.banner_t = 0.0
+	if "--pan" in OS.get_cmdline_user_args():
+		player.yaw = shot_yaw + sin(shot_frames / 60.0 * 0.6) * 0.4
+	if film_yaw == INF:
+		film_yaw = player.yaw
+		film_pitch = player.pitch
+	var k := 0.14 if "--bats" in OS.get_cmdline_user_args() else 0.05
+	film_yaw = lerp_angle(film_yaw, player.yaw, k)
+	film_pitch = lerpf(film_pitch, player.pitch, k)
+	player.yaw = film_yaw
+	player.pitch = film_pitch
+
+
 func _shot_tick() -> void:
 	shot_frames += 1
 	if G.state == "title":
@@ -759,8 +996,9 @@ func _shot_tick() -> void:
 	if "--cornercheck" in OS.get_cmdline_user_args() and shot_frames >= 5:
 		_corner_check()
 		return
-	G.fumes = shot_fumes
-	G.trip = shot_trip
+	if not "--late" in " ".join(OS.get_cmdline_user_args()):
+		G.fumes = shot_fumes
+		G.trip = shot_trip
 	if shot_handoff and shot_frames == shot_end - 10:
 		print("[Info] rat handed over gun: ", player.has_gun, "  chamber: ", player.chamber, "  hp: ", player.hp, "  state: ", G.state)
 	if shot_reload:
@@ -784,7 +1022,8 @@ func _shot_tick() -> void:
 	if "--hufftime" in OS.get_cmdline_user_args():   # hold the can up for 6 s, then let go
 		G.held_override = {"huff": shot_frames < 360}
 		if shot_frames % 15 == 0 and (shot_frames <= 60 or shot_frames >= 330 and shot_frames <= 480) or shot_frames % 60 == 0:
-			print("[Info] real %.2fs: time scale %.2f, reverb %.2f, lowpass %.0f" % [shot_frames / 60.0, Engine.time_scale, reverb.wet, lowpass.cutoff_hz])
+			print("[Info] real %.2fs: time scale %.2f, reverb %.2f, lowpass %.0f, spray %s at %.2fs" % [shot_frames / 60.0, Engine.time_scale, reverb.wet, lowpass.cutoff_hz,
+					"on" if player.spray.playing else "off", player.spray.get_playback_position()])
 		if shot_frames >= 540:
 			get_tree().quit()
 	if hit_kind != "":
@@ -797,6 +1036,8 @@ func _shot_tick() -> void:
 		return
 	if "--walk" in OS.get_cmdline_user_args():
 		_walk_bot()
+		if "--catwatch" in OS.get_cmdline_user_args():
+			_cat_test()
 		return
 	if "--trapwalk" in OS.get_cmdline_user_args() and shot_frames in [30, 90, 150, 200]:
 		print("[Info] t=%.1fs hp %.0f, trapped %.1f s, pos %s" % [shot_frames / 60.0, player.hp, player.trapped, str(player.global_position.snapped(Vector3.ONE * 0.1))])
@@ -819,25 +1060,67 @@ func _shot_tick() -> void:
 	if "--deer" in cl:
 		var turned := shot_frames > 180 and shot_frames <= 360
 		player.yaw = shot_yaw + (PI if turned else 0.0)
+		if "--deeraim" in cl:   # never take your eyes off it. how much do you get to see?
+			turned = false
+			for e in enemies:
+				if e.kind == Enemy.Kind.DEER:
+					var dv: Vector3 = e.global_position - player.global_position
+					player.yaw = atan2(-dv.x, -dv.z)
+					deer_seen += 1 if e._watched(player) else 0
+			if shot_frames == shot_end - 1:
+				print("[Info] t=end in view %.0f%% of the time" % (100.0 * deer_seen / shot_frames))
 		player.hp = 100.0 if shot_frames < 170 else player.hp
 		if shot_frames % 30 == 0:
 			for e in enemies:
 				if e.kind == Enemy.Kind.DEER:
-					print("[Info] t=%.1fs %s: deer %.1f m away, hp %.0f" % [shot_frames / 60.0, "back turned" if turned else "looking at it", e.global_position.distance_to(player.global_position), player.hp])
+					print("[Info] t=%.1fs %s: deer %s, %s, %.1f m away, hp %.0f" % [shot_frames / 60.0, "back turned" if turned else "looking at it", "lunge" if e.lunge > 0.0 else e.deer_mode, "in view" if e._watched(player) else "hidden", e.global_position.distance_to(player.global_position), player.hp])
 	if ("--marmoset" in cl or "--fury" in cl) and shot_frames % 30 == 0:
 		for e in enemies:
 			if e.kind == Enemy.Kind.MARMOSET:
-				print("[Info] t=%.1fs marmoset %s, %.1f m off, %s; rats in the air %d; your hp %.0f" % [shot_frames / 60.0, e.mm_state,
+				print("[Info] t=%.1fs marmoset %s, feet %.1f m up, %.1f m off, %s; rats in the air %d; your hp %.0f" % [shot_frames / 60.0, e.mm_state, e.global_position.y,
 						e.global_position.distance_to(player.global_position), "sees you" if e._los(player) else "no sight", get_tree().get_nodes_in_group("spores").size(), player.hp])
 			if e.kind == Enemy.Kind.RACCOON:
 				print("[Info] t=%.1fs raccoon fury %.1f, tight %.2f, %.1f m off; your hp %.0f" % [shot_frames / 60.0, e.fury, e.tight,
 						e.global_position.distance_to(player.global_position), player.hp])
-	if "--moths" in OS.get_cmdline_user_args() and shot_frames % 30 == 0:
-		var st := []
-		for e in enemies:
-			if e.kind == Enemy.Kind.MOTH:
-				st.append("%s%s" % [e.moth_state, "" if e.active else "(asleep)"])
-		print("[Info] t=%.1fs hp=%.0f moths: %s" % [shot_frames / 60.0, player.hp, ", ".join(st)])
+	if "--bats" in OS.get_cmdline_user_args():
+		_bat_test()
+	if "--cat" in OS.get_cmdline_user_args() or "--catwatch" in OS.get_cmdline_user_args():
+		_cat_test()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--late="):   # run the clock on this many seconds first, then huff the whole can
+			var skip := a.substr(7).to_float()
+			if shot_frames < 100:
+				Engine.time_scale = maxf(1.0, skip / 100.0 * 60.0)
+				G.fumes = 0.0
+				player.can_charge = 100.0
+			elif shot_frames == 100:
+				Engine.time_scale = 1.0
+			G.held_override = {"huff": shot_frames >= 150 and player.can_charge > 0.0}
+			player.hp = 100.0
+			if shot_frames >= 150 and shot_frames % 30 == 0:
+				print("[Info] huff %.1fs can %.0f fumes %.2f trip %.2f blackout %.2f" % [(shot_frames - 150) / 60.0, player.can_charge, G.fumes, G.trip, player.blackout])
+	if "--hold" in OS.get_cmdline_user_args():   # fumes and trip stay put, for recording with --write-movie. --pan looks slowly round
+		G.fumes = shot_fumes
+		G.trip = shot_trip
+		player.blackout = 0.0
+		player.hurt_flash = 0.0
+		player.hp = 100.0
+		if "--pan" in OS.get_cmdline_user_args():
+			player.yaw = shot_yaw + sin(shot_frames / 60.0 * 0.8) * 0.5
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cloud=") and shot_frames == 20:   # stood inside this many spore clouds. --hue=0..1 for their colour
+			var hue := 0.85
+			var away := 0.6   # --away=M: look at them from this far off instead
+			for b in OS.get_cmdline_user_args():
+				if b.begins_with("--hue="):
+					hue = b.substr(6).to_float()
+				elif b.begins_with("--away="):
+					away = b.substr(7).to_float()
+			for k in a.substr(8).to_int():
+				var c = load("res://scripts/spore_cloud.gd").new()
+				c.col = Color.from_hsv(hue, 0.85, 1.0)
+				world.add_child(c)
+				c.global_position = player.global_position + Basis(Vector3.UP, player.yaw) * Vector3(k * 0.5, 1.1, -away)
 	if shot_combat and shot_frames % 12 == 0:
 		player.hp = 100.0
 		var best = null

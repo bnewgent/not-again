@@ -40,7 +40,18 @@ var huff_held := 0.0      # real seconds of this huff, for bullet time
 var trapped := 0.0       # seconds left with your leg in a bear trap
 var trapped_at := Vector3.ZERO
 var bot_wish := Vector3.ZERO   # test runs only: walk this way instead of reading keys
+## How fast a can goes. Everything a huff does to you runs at this, so whatever it's set to a whole can is
+## worth the same: the healing, the fumes, the trip, and how far it takes you into a blackout.
+const HUFF_PACE := 1.5
+const NUMB := 0.8          # on paint you take 20% less from everything
+const SPRAY_PATH := "res://sounds/spray.ogg"   # Everyday Cinematic Sounds (credited in the README and the exe's properties)
+const SPRAY_LOOP := 0.3    # loops from here to the end; same as LOOP in tools/sounds/spray_loop.py
+const SPRAY_DB := -10.0    # back in the mix
+const BREATH_DB := -15.0   # you breathing it in, under the spray
 var huff_snd_t := 0.0
+var spray: AudioStreamPlayer
+var spray_on := false
+var spray_k := 0.0         # fades out fast when you let go
 var hurt_flash := 0.0
 var blackout := 0.0
 var bob_t := 0.0
@@ -64,7 +75,7 @@ var load_from := Transform3D()
 var hammer_k := 0.0
 var lhand_k := 0.0
 var flash_t := 0.0
-var shots := 0                 # total fired and where from: moths come to the muzzle flash
+var shots := 0                 # total fired and where from
 var shot_pos := Vector3.ZERO
 var mouse_delta := Vector2.ZERO
 var safe_pos := Vector3.ZERO
@@ -217,21 +228,48 @@ func _physics_process(delta: float) -> void:
 	_update_interact(blocked)
 
 
+## The can spraying, for as long as you hold it. main.gd calls this every frame, paused or dead too, so it
+## always stops. Through the music's own bus, so it's muffled and slowed down with it.
+func update_spray(on: bool, real_dt: float) -> void:
+	if spray == null:
+		var s: AudioStreamOggVorbis = null
+		if ResourceLoader.exists(SPRAY_PATH):
+			s = load(SPRAY_PATH)
+		else:   # not imported yet
+			s = AudioStreamOggVorbis.load_from_file(ProjectSettings.globalize_path(SPRAY_PATH))
+		if s != null:
+			s.loop = true
+			s.loop_offset = SPRAY_LOOP
+		spray = AudioStreamPlayer.new()
+		spray.process_mode = Node.PROCESS_MODE_ALWAYS
+		spray.stream = s
+		spray.bus = "Music"
+		add_child(spray)
+	if on and not spray_on:
+		spray.play()
+	spray_on = on
+	spray_k = 1.0 if on else move_toward(spray_k, 0.0, real_dt / 0.08)
+	if not on and spray_k <= 0.0:
+		if spray.playing:
+			spray.stop()
+		return
+	spray.volume_db = SPRAY_DB + linear_to_db(spray_k)
+	spray.pitch_scale = (1.0 - G.fumes * 0.15) * G.main.music.pitch_scale
+
+
 func _update_huff(delta: float, blocked: bool) -> void:
 	huffing = G.held("huff") and not blocked and can_charge > 0.0
 	huff_held = huff_held + delta / maxf(Engine.time_scale, 0.01) if huffing else 0.0
 	if huffing:
-		# slow and steady, so you can stop where you like. a full can is ~9.5 s and still worth
-		# the same as it always was (enough to overdose), it just takes longer to get there
-		can_charge = maxf(0.0, can_charge - 10.5 * delta)
-		G.fumes = minf(1.0, G.fumes + 0.15 * delta)
-		G.trip = minf(1.0, G.trip + 0.1 * delta)   # a few seconds of huffing is about a shroom; a couple of breathers between bursts gets you to a full trip
-		hp = minf(max_hp, hp + 11.0 * delta)
+		# a full can is ~6.3 s of game time, about 14 s on the clock with bullet time, and enough to overdose
+		var d := delta * HUFF_PACE
+		can_charge = maxf(0.0, can_charge - 10.5 * d)
+		G.fumes = minf(1.0, G.fumes + 0.15 * d)
+		G.trip = minf(1.0, G.trip + 0.07 * d + 0.03 * delta)   # (the 0.03 is what wears off below) a few seconds of huffing is about a shroom; a couple of breathers between bursts gets you to a full trip
+		hp = minf(max_hp, hp + 11.0 * d)
 		huff_snd_t -= delta
 		if huff_snd_t <= 0.0:
-			# back in the mix: through the music's own bus, so it's muffled and slowed down with it
-			var mp: float = G.main.music.pitch_scale if G.main != null and G.main.music != null else 1.0
-			G.play("huff", null, -12.0, (randf_range(0.92, 1.05) - G.fumes * 0.15) * mp, "Music")
+			G.play("huff", null, BREATH_DB, (randf_range(0.92, 1.05) - G.fumes * 0.15) * G.main.music.pitch_scale, "Music")
 			huff_snd_t = 0.95
 	else:
 		huff_snd_t = 0.0
@@ -240,8 +278,9 @@ func _update_huff(delta: float, blocked: bool) -> void:
 		G.main.hud.flash_msg("the can's empty. find more paint.")
 	G.trip = maxf(0.0, G.trip - 0.03 * delta)   # one shroom (0.35) lasts about 12 s, a full trip about 33 s
 	if G.fumes >= 0.92:
-		blackout = minf(1.0, blackout + delta * 0.35)
-		take_damage(9.0 * delta, true)
+		var pace := HUFF_PACE if huffing else 1.0
+		blackout = minf(1.0, blackout + delta * 0.35 * pace)
+		take_damage(9.0 * delta * pace, true)
 	else:
 		blackout = maxf(0.0, blackout - delta * 0.6)
 
@@ -367,10 +406,16 @@ func _bat_hit() -> void:
 	var fwd := -cam.global_transform.basis.z
 	var origin := cam.global_position
 	var hit_any := false
+	var jaws := Vector3(trapped_at.x, global_position.y + 0.1, trapped_at.z)
+	if trapped > 0.0 and (jaws - origin).normalized().dot(fwd) > 0.77:   # look down and hit it: one good whack and it lets go
+		trapped = 0.0
+		hit_any = true
+		G.play("thunk", jaws, 4.0, 1.6)
+		G.main.spawn_burst(jaws, Color(1.0, 0.8, 0.4), 8, 3.5)
 	for e in G.main.enemies.duplicate():
 		if not is_instance_valid(e):
 			continue
-		var to: Vector3 = e.global_position + Vector3(0, 0.6, 0) - origin
+		var to: Vector3 = e.global_position + Vector3(0, 0.0 if e.kind == Enemy.Kind.BAT else 0.6, 0) - origin
 		if to.length() < 2.9 and to.normalized().dot(fwd) > 0.4:
 			if e.kind == Enemy.Kind.SHROOM:
 				# same rule as bullets: you have to be swinging at the stalk
@@ -406,6 +451,8 @@ func trap(t: Node3D) -> void:
 func take_damage(amount: float, silent := false) -> void:
 	if dead or G.state != "play":
 		return
+	if not silent and (huffing or G.fumes > 0.05):   # you can't feel it. (silent is the overdose: that still costs the lot)
+		amount *= NUMB
 	hp -= amount
 	if not silent:
 		hurt_flash = 1.0
