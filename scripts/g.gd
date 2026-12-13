@@ -161,8 +161,6 @@ func theme_for(n: int) -> String:
 
 
 func floor_title(n: int) -> String:
-	if main != null and main.devroom == "castle":
-		return "DEV ROOM  //  THE CASTLE"
 	var names := {
 		"basement": "THE BASEMENT",
 		"laundry": "THE LAUNDRY ROOM",

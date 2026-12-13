@@ -36,7 +36,6 @@ const DAY_SKY := Color(0.55, 0.62, 0.45)   # what shows through the jungle canop
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
 var rebinding := ""   # the action waiting for a key on the pause screen
-var devroom := ""      # "castle": Rook & Rot's castle with our enemies in it (play.bat castle)
 var woods_loop := false   # play.bat woods (or jungle): every floor is a fresh woods, dying starts you in the woods again
 var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
 var shot_path := ""
@@ -52,9 +51,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	G.main = self
 	for a in OS.get_cmdline_user_args():
-		if a == "--start=castle":   # a normal game, in the castle dev room
-			devroom = "castle"
-		elif a == "--start=woods":   # the woods, over and over
+		if a == "--start=woods":   # the woods, over and over
 			woods_loop = true
 			start_floor = 5
 		elif a == "--start=jungle":   # same for the jungle
@@ -244,12 +241,6 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.75
 			base_fog = Color(0.035, 0.06, 0.055)
 			env.fog_density = 0.009
-		"castle":
-			env.background_color = Color(0.1, 0.11, 0.17)   # dusk over the marsh
-			env.ambient_light_color = Color(0.5, 0.5, 0.62)
-			env.ambient_light_energy = 1.2
-			base_fog = Color(0.14, 0.15, 0.2)
-			env.fog_density = 0.012
 		"theater":
 			env.ambient_light_color = Color(0.45, 0.2, 0.45)
 			env.ambient_light_energy = 0.35
@@ -274,7 +265,7 @@ func start_run() -> void:
 	G.floor_num = start_floor
 	G.kills = 0
 	player.reset_run()
-	player.has_gun = start_floor > 1 or devroom != ""   # the rat is only on floor 1
+	player.has_gun = start_floor > 1   # the rat is only on floor 1
 	G.state = "play"
 	input_block = 0.3
 	_grab_mouse()
@@ -296,9 +287,6 @@ func load_floor(n: int) -> void:
 	npcs.clear()
 	boss = null
 	peace = true
-	if devroom == "castle" and G.state != "title":
-		_load_castle()
-		return
 	level = Level.new()
 	world.add_child(level)
 	G.level = level
@@ -313,18 +301,6 @@ func load_floor(n: int) -> void:
 	player.place(level.start_pos(), 0.0)
 	_spawn_npcs()
 	hud.banner(G.floor_title(n))
-
-
-func _load_castle() -> void:
-	var room := CastleRoom.new()
-	level = room
-	world.add_child(room)
-	G.level = room
-	room.build(1, "castle", randi())
-	_apply_theme("castle")
-	player.place(room.start_pos(), 0.0)
-	room.spawn_enemies()
-	hud.banner("DEV ROOM  //  THE CASTLE", "borrowed from rook & rot")
 
 
 func game_over() -> void:
@@ -561,8 +537,6 @@ func _parse_args() -> void:
 			seed(a.substr(7).to_int())
 		elif a.begins_with("--area="):   # stand in the middle of area N
 			shot_area = a.substr(7).to_int()
-		elif a == "--castle":   # the castle dev room
-			devroom = "castle"
 
 
 var shot_combat := false

@@ -29,6 +29,4 @@ Everything (levels, models, sound, music) is generated in code, except the spray
 
 Start on a later floor: `play.bat 4` goes straight to the boss, `play.bat 5` starts in the woods, `play.bat 6` in the jungle.
 
-Dev room: `play.bat castle` drops you in the great hall of Rook & Rot's act one castle (`../rooknrot`) with rats, shrooms, bats, a raccoon and a deer. The castle is a static snapshot, `dev/castle.scn` (the one asset file), made by `tools/castle_export` (instructions at the top of `na_export.gd`). Test flag: `--castle`.
-
 Test screenshot: `Godot_v4.7.2-stable_win64.exe --path . -- --shot=out.png --floor=2 --fumes=0.7`
