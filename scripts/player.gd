@@ -82,6 +82,18 @@ var safe_pos := Vector3.ZERO
 var safe_t := 0.0
 var sens := 0.0022
 var prompt := ""
+# the house of stairs: your down is whatever you're standing on
+var esc := false             # this floor lets you walk on walls
+var tilt := Basis()          # turns the world's up into yours. you face tilt * Basis(UP, yaw)
+var safe_tilt := Basis()
+var view_off := Transform3D()   # after a turn the camera starts where it was and eases into place
+var roll := 0.0
+var flip_cd := 0.0
+var air_t := 0.0
+var flips := 0
+var hint_t := 0.0
+var exit_told := false
+var cap_shape: CapsuleShape3D
 
 
 func _ready() -> void:
@@ -97,6 +109,7 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = 0.875
 	add_child(cs)
+	cap_shape = cap
 	head = Node3D.new()
 	head.position.y = 1.6
 	add_child(head)
@@ -133,6 +146,16 @@ func place(pos: Vector3, yaw_v := 0.0) -> void:
 	yaw = yaw_v
 	pitch = 0.0
 	safe_pos = pos
+	esc = G.level != null and G.level.theme == "escher"
+	tilt = Basis()
+	safe_tilt = Basis()
+	view_off = Transform3D()
+	up_direction = Vector3.UP
+	transform.basis = Basis(Vector3.UP, yaw)
+	air_t = 0.0
+	flips = 0
+	hint_t = 0.0
+	exit_told = false
 
 
 # ---------------------------------------------------------------- input / update
@@ -176,7 +199,25 @@ func _physics_process(delta: float) -> void:
 	flash_t -= delta
 	hurt_flash = maxf(0.0, hurt_flash - delta * 2.5)
 
-	# movement
+	if esc:
+		_move_surface(delta, blocked)
+	else:
+		_move_flat(delta, blocked)
+
+	_update_huff(delta, blocked)
+	_update_bat(delta)
+
+	if not blocked:
+		if pressed_now("fire"):
+			fire()
+		if pressed_now("melee"):
+			swing()
+		if pressed_now("reload"):
+			toggle_cylinder()
+	_update_interact(blocked)
+
+
+func _move_flat(delta: float, blocked: bool) -> void:
 	var input := Vector2(float(G.held("move_right")) - float(G.held("move_left")), float(G.held("move_back")) - float(G.held("move_forward")))
 	if input.length() > 1.0:
 		input = input.normalized()
@@ -215,17 +256,139 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		G.main.hud.flash_msg("you fell into the void. it fell into you.")
 
-	_update_huff(delta, blocked)
-	_update_bat(delta)
 
-	if not blocked:
-		if pressed_now("fire"):
-			fire()
-		if pressed_now("melee"):
-			swing()
-		if pressed_now("reload"):
-			toggle_cylinder()
-	_update_interact(blocked)
+## Walking in the house of stairs. The same as anywhere else, except up is whatever the surface
+## under you says it is.
+func _move_surface(delta: float, blocked: bool) -> void:
+	var u := tilt.y.normalized()
+	var input := Vector2(float(G.held("move_right")) - float(G.held("move_left")), float(G.held("move_back")) - float(G.held("move_forward")))
+	if input.length() > 1.0:
+		input = input.normalized()
+	var face := tilt * Basis(Vector3.UP, yaw)
+	var wish := face * Vector3(input.x, 0, input.y)
+	if bot_wish != Vector3.ZERO:
+		wish = (bot_wish - u * bot_wish.dot(u)).limit_length(1.0)   # a test bot is steering
+	if G.fumes > 0.4:
+		wish = wish.rotated(u, sin(Time.get_ticks_msec() * 0.0013) * 0.4 * (G.fumes - 0.4))
+	var spd := WALK
+	var vu := velocity.dot(u)
+	var vp := velocity - u * vu
+	if trapped > 0.0:
+		trapped -= delta
+		wish = Vector3.ZERO
+		vp = Vector3.ZERO
+		global_position = trapped_at + u * (global_position - trapped_at).dot(u)
+	if huffing:
+		spd *= 0.55
+	var accel := 60.0 if is_on_floor() else 18.0
+	vp = vp.move_toward(wish * spd, accel * delta)
+	if not is_on_floor():
+		vu -= GRAV * delta
+	elif pressed_now("jump") and not blocked and trapped <= 0.0:
+		vu = JUMP
+	velocity = vp + u * vu
+	up_direction = u
+	transform.basis = face
+	move_and_slide()
+
+	flip_cd -= delta
+	if is_on_floor():
+		air_t = 0.0
+		safe_t += delta
+		if safe_t > 0.5:
+			safe_t = 0.0
+			safe_pos = global_position
+			safe_tilt = tilt
+		if flip_cd <= 0.0 and wish.length() > 0.3:
+			_try_flip(wish)
+	else:
+		air_t += delta
+		# walked off the edge of a wall: after a moment the house's own down takes you back
+		if not u.is_equal_approx(Vector3.UP) and air_t > 0.12 and not _ground_below(u, 2.5):
+			_turn_to(Vector3.UP, global_position + u * 0.875)
+	if air_t > 4.0 or global_position.y < -25.0 or global_position.y > 60.0:
+		take_damage(20.0)
+		tilt = safe_tilt
+		global_position = safe_pos + tilt.y * 0.5
+		velocity = Vector3.ZERO
+		air_t = 0.0
+		G.main.hud.flash_msg("you fell into the void. it fell into you.")
+	hint_t += delta
+	if flips == 0 and hint_t > 3.0 and hint_t - delta <= 3.0:
+		G.main.hud.flash_msg("walk into a wall and keep walking.")
+
+
+## Walking into a wall you can stand on tips you over onto it.
+func _try_flip(wish: Vector3) -> void:
+	var u := tilt.y.normalized()
+	for k in get_slide_collision_count():
+		var c := get_slide_collision(k)
+		var n := _axis(c.get_normal())
+		if absf(n.dot(u)) > 0.5 or wish.normalized().dot(-n) < 0.6:
+			continue
+		var col := c.get_collider()
+		if col == null or not col.has_meta("walk"):
+			continue
+		var center := global_position + u * 0.875
+		var feet := center - n * (n.dot(center) - n.dot(c.get_position()) - 0.03)
+		if _turn_to(n, center, feet):
+			return
+
+
+## Make nu your up. You end up standing at feet (or under center, if no feet are given), and the
+## camera starts out exactly where it was and eases round. False if you wouldn't fit there.
+func _turn_to(nu: Vector3, center: Vector3, feet = null) -> bool:
+	var u := tilt.y.normalized()
+	var axis := u.cross(nu)
+	if axis.length() < 0.01:
+		axis = (tilt * Basis(Vector3.UP, yaw)).x   # straight overhead: go over forwards
+	var turn := Basis(axis.normalized(), u.angle_to(nu))
+	var new_tilt := (turn * tilt).orthonormalized()
+	var at: Vector3 = feet if feet != null else center - nu * 0.875
+	if feet != null and not _fits_at(at, new_tilt):
+		return false
+	var old_head := head.global_transform
+	tilt = new_tilt
+	global_position = at
+	velocity = turn * velocity
+	transform.basis = tilt * Basis(Vector3.UP, yaw)
+	up_direction = nu
+	view_off = global_transform.affine_inverse() * old_head * _head_rest().affine_inverse()
+	flip_cd = 0.35
+	air_t = 0.0
+	if feet != null:
+		flips += 1
+		if flips == 1:
+			G.main.hud.flash_msg("the wall is the floor now.")
+	G.play("swing", null, -16.0, 0.45)
+	return true
+
+
+func _head_rest() -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(pitch, 0.0, roll)), Vector3(0, 1.6, 0))
+
+
+func _fits_at(feet: Vector3, b: Basis) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap_shape
+	q.transform = Transform3D(b, feet + b.y * 0.875)
+	q.collision_mask = collision_mask   # whatever the body itself collides with
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func _ground_below(u: Vector3, dist: float) -> bool:
+	var from := global_position + u * 0.875
+	var q := PhysicsRayQueryParameters3D.create(from, from - u * (0.875 + dist), collision_mask)
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+static func _axis(v: Vector3) -> Vector3:
+	var a := v.abs()
+	if a.x >= a.y and a.x >= a.z:
+		return Vector3(signf(v.x), 0, 0)
+	if a.y >= a.z:
+		return Vector3(0, signf(v.y), 0)
+	return Vector3(0, 0, signf(v.z))
 
 
 ## The can spraying, for as long as you hold it. main.gd calls this every frame, paused or dead too, so it
@@ -335,6 +498,12 @@ func _update_interact(blocked: bool) -> void:
 	var at_exit := false
 	if lv != null:
 		var d := Vector2(global_position.x - lv.exit_pos.x, global_position.z - lv.exit_pos.z).length()
+		if esc:
+			# the hatch is in the ceiling, so you have to be standing up there with it
+			d = global_position.distance_to(lv.exit_pos) if tilt.y.dot(Vector3.DOWN) > 0.7 else 99.0
+			if not exit_told and lv.area_of(global_position) == lv.plan.areas.size() - 1:
+				exit_told = true
+				G.main.hud.flash_msg("the way on is up on the ceiling.")
 		if d < 2.6:
 			at_exit = true
 			prompt = "[E] go deeper"
@@ -490,19 +659,25 @@ func collect(kind: String) -> void:
 # ---------------------------------------------------------------- view
 
 func _process(delta: float) -> void:
-	rotation.y = yaw
-	head.rotation.x = pitch
 	var tt := Time.get_ticks_msec() * 0.001
 	var f := G.fumes
 	var tr := G.trip
-	head.rotation.z = sin(tt * 0.9) * 0.08 * f + sin(tt * 0.37) * 0.12 * tr
+	roll = sin(tt * 0.9) * 0.08 * f + sin(tt * 0.37) * 0.12 * tr
+	if esc:
+		transform.basis = tilt * Basis(Vector3.UP, yaw)
+		view_off = view_off.interpolate_with(Transform3D.IDENTITY, minf(1.0, delta * 9.0))
+		head.transform = view_off * _head_rest()
+	else:
+		rotation.y = yaw
+		head.rotation.x = pitch
+		head.rotation.z = roll
 	var fov_t := 82.0 + sin(tt * 1.3) * 6.0 * f + tr * 8.0 * sin(tt * 0.5) - (6.0 if huffing else 0.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 6.0))
 	_animate_viewmodel(delta)
 
 
 func _animate_viewmodel(delta: float) -> void:
-	var spd := Vector2(velocity.x, velocity.z).length()
+	var spd := Vector2(velocity.x, velocity.z).length() if not esc else (velocity - tilt.y * velocity.dot(tilt.y)).length()
 	if is_on_floor():
 		bob_t += delta * spd * 1.6
 	var amt := clampf(spd / 6.0, 0.0, 1.5)

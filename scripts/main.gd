@@ -246,6 +246,12 @@ func _apply_theme(theme: String) -> void:
 			env.ambient_light_energy = 0.35
 			base_fog = Color(0.3, 0.06, 0.25)
 			env.fog_density = 0.03
+		"escher":
+			# a lithograph: even grey light and a pale haze, no colour until you're high
+			env.ambient_light_color = Color(0.8, 0.78, 0.74)
+			env.ambient_light_energy = 0.55
+			base_fog = Color(0.4, 0.39, 0.37)
+			env.fog_density = 0.012
 	env.fog_light_color = base_fog
 	base_ambient = env.ambient_light_energy
 
@@ -609,6 +615,14 @@ func _start_shot() -> void:
 			var kn: String = Enemy.Kind.keys()[e.kind].to_lower()
 			kinds[kn] = kinds.get(kn, 0) + 1
 		print("[Info] floor %d kinds: %s" % [G.floor_num, str(kinds)])
+	if "--plan" in args and level.plan != null:   # list the floor's pieces, to pick one for --area
+		for i in level.plan.areas.size():
+			var a: Dictionary = level.plan.areas[i]
+			var bits := []
+			for q in level.plan.islands:
+				if q["area"] == i:
+					bits.append("%s %s" % [q["kind"], str(q["rect"])])
+			print("[Info] area %d: %s, %s, %.1f m high %s" % [i, a["type"], str(a["main"]), a["h"], ", ".join(bits)])
 	if "--peace" in args:   # nothing to fight, just look
 		for e in enemies.duplicate():
 			e.queue_free()
@@ -1013,6 +1027,10 @@ func _shot_tick() -> void:
 		if "--catwatch" in OS.get_cmdline_user_args():
 			_cat_test()
 		return
+	if "--climb" in OS.get_cmdline_user_args():
+		_climb_bot()
+	if "--penrose" in OS.get_cmdline_user_args():
+		_penrose_bot()
 	if "--trapwalk" in OS.get_cmdline_user_args() and shot_frames in [30, 90, 150, 200]:
 		print("[Info] t=%.1fs hp %.0f, trapped %.1f s, pos %s" % [shot_frames / 60.0, player.hp, player.trapped, str(player.global_position.snapped(Vector3.ONE * 0.1))])
 		if shot_frames == 200:
@@ -1441,6 +1459,53 @@ var walk_k := 0
 var walk_snags := 0
 
 ## Test: walk the route to the exit the way a rat would path, and report every place we get stuck.
+## The house of stairs: walk straight ahead and keep going, into a wall, up it, over the ceiling.
+func _climb_bot() -> void:
+	player.bot_wish = (player.tilt * Basis(Vector3.UP, player.yaw)) * Vector3(0, 0, -1)
+	if shot_frames % 20 == 0:
+		print("[Info] t=%.2fs pos %s up %s on floor %s flips %d" % [shot_frames / 60.0, str(player.global_position.snapped(Vector3.ONE * 0.01)), str(player.tilt.y.snapped(Vector3.ONE * 0.01)), player.is_on_floor(), player.flips])
+
+
+var pen_laps := 0
+
+## The Penrose stair: walk in, climb for a while, then walk back down and out of the door.
+func _penrose_bot() -> void:
+	var tw: Rect2 = level.tower
+	if tw.size == Vector2.ZERO:
+		print("[Info] no Penrose stair on this floor")
+		get_tree().quit()
+		return
+	var c := Vector3(tw.get_center().x, 0, tw.get_center().y)
+	if shot_frames == 1:
+		player.global_position = Vector3(tw.position.x - 1.5, 0.1, tw.position.y + 1.0)
+		player.yaw = -PI * 0.5
+	var p := player.global_position
+	var d := Vector3(p.x - c.x, 0, p.z - c.z)
+	var wish := Vector3(1, 0, 0)   # in through the door first
+	if tw.has_point(Vector2(p.x, p.z)):
+		var tangent := Vector3(-d.z, 0, d.x).normalized()
+		var cheb := maxf(absf(d.x), absf(d.z))
+		var inward := -Vector3(signf(d.x) if absf(d.x) >= absf(d.z) else 0.0, 0, signf(d.z) if absf(d.z) > absf(d.x) else 0.0)
+		var going_up := shot_frames < 60 * 30
+		wish = (tangent * (1.0 if going_up else -1.0) + inward * clampf(cheb - 2.5, -1.0, 1.0)).normalized()
+		if not going_up and p.y < 0.3 and p.z < tw.position.y + 2.5:
+			wish = Vector3(-1, 0, 0)   # back at the bottom landing: out of the door
+	elif shot_frames > 120:
+		print("[Pass] out of the Penrose stair after %d laps, %.0f s" % [level.tower_laps, shot_frames / 60.0])
+		get_tree().quit()
+		return
+	player.bot_wish = wish
+	player.yaw = atan2(-wish.x, -wish.z)
+	if level.tower_laps != pen_laps:
+		pen_laps = level.tower_laps
+		print("[Info] moved down a lap at frame %d" % shot_frames)
+	if shot_frames % 60 == 0:
+		print("[Info] t=%.0fs y %.2f laps %d" % [shot_frames / 60.0, p.y, level.tower_laps])
+	if shot_frames > 60 * 70:
+		print("[Fail] still in the Penrose stair after 70 s")
+		get_tree().quit()
+
+
 func _walk_bot() -> void:
 	var p: Vector3 = player.global_position
 	var goal: Vector3 = level.exit_pos

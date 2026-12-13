@@ -11,6 +11,8 @@ const SWIRL := preload("res://shaders/swirl.gdshader")
 const WATER := preload("res://shaders/water.gdshader")
 const FUNGUS := preload("res://shaders/fungus.gdshader")
 const BOSS := preload("res://scripts/boss.gd")
+const LITHO := preload("res://shaders/litho.gdshader")
+const LAP := 4.8         # one time round the Penrose stair
 
 var theme := "basement"
 var H := 15.0        # boss arena height
@@ -32,6 +34,9 @@ const SIGN_GAP := 3.0      # no two exit signs closer than this
 var open := {}         # every tile you can walk to
 var sealed := {}       # and the odd one you can't
 var t := 0.0
+var walk_tag := false  # colliders made while this is on are surfaces you can walk up (the house of stairs)
+var tower := Rect2()   # inside of the Penrose stair, in plan space
+var tower_laps := 0
 
 
 func build(p_floor: int, p_theme: String, seed_v: int) -> void:
@@ -71,10 +76,15 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_woods(i)
 			"jungle":
 				_decor_jungle(i)
+			"escher":
+				_decor_escher(i)
 		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(i)
 	var d: Vector2i = plan.areas[last]["in"]
-	_make_exit_door(door, atan2(-d.x, -d.y))   # facing you as you come in
+	if theme == "escher":
+		_ceiling_exit(door, plan.areas[last]["h"])
+	else:
+		_make_exit_door(door, atan2(-d.x, -d.y))   # facing you as you come in
 	_find_open()
 	_spawn_contents()
 
@@ -606,6 +616,19 @@ func _make_mats() -> void:
 			ray.set_shader_parameter("color", Color(1.0, 0.93, 0.62))
 			ray.set_shader_parameter("strength", 0.05)
 			m["ray"] = ray
+		"escher":
+			m["floor"] = _litho(Color(0.7, 0.67, 0.6), 2.0, 0.5)
+			m["wall"] = _litho(Color(0.8, 0.77, 0.7), 2.0, 0.55)
+			m["ceil"] = _litho(Color(0.86, 0.84, 0.78), 0.0, 0.5)
+			m["checks"] = _litho(Color(0.84, 0.82, 0.76), 0.0, 0.25, 1.0)
+			m["stair"] = _litho(Color(0.84, 0.81, 0.74), 0.0, 0.6)
+			m["door"] = _litho(Color(0.13, 0.12, 0.11), 0.0, 0.2)
+			m["dark"] = _litho(Color(0.2, 0.18, 0.16), 0.0, 0.3)
+			var black := StandardMaterial3D.new()
+			black.albedo_color = Color(0.0, 0.0, 0.0)
+			black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m["void"] = black
+			m["light"] = Color(1.0, 0.96, 0.88)
 	m["crate"] = G.neon_mat(Color(0.38, 0.24, 0.12), Color(1.0, 0.6, 0.1), 0.35, 0.0)
 	m["pipe"] = G.neon_mat(Color(0.25, 0.27, 0.26), Color(0.2, 1.0, 0.7), 0.22, 0.0, 1.0, 0.3, 0.6)
 	m["metal"] = G.neon_mat(Color(0.3, 0.31, 0.33), Color(0.3, 0.6, 1.0), 0.3, 0.0, 1.0, 0.3, 0.5)
@@ -613,6 +636,16 @@ func _make_mats() -> void:
 	m["seat_trip"] = G.neon_mat(Color(0.42, 0.05, 0.08), Color(0.3, 1.0, 0.3), 0.12, 0.0, 1.0, 0.6)
 	m["wood"] = G.neon_mat(Color(0.3, 0.18, 0.1), Color(1.0, 0.5, 0.2), 0.5, 0.0)
 	m["stem"] = G.neon_mat(Color(0.75, 0.7, 0.6), Color(1.0, 1.0, 1.0), 0.2, 0.0, 1.0, 0.3)
+
+
+func _litho(paper: Color, block := 2.0, hatch := 0.55, check := 0.0) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = LITHO
+	mat.set_shader_parameter("paper", paper)
+	mat.set_shader_parameter("block", block)
+	mat.set_shader_parameter("hatch", hatch)
+	mat.set_shader_parameter("check", check)
+	return mat
 
 
 func _water_mat(real: Color) -> ShaderMaterial:
@@ -671,6 +704,8 @@ func _collider(parent: Node3D, shape: Shape3D, offset := Vector3.ZERO) -> Static
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	sb.collision_mask = 0
+	if walk_tag:
+		sb.set_meta("walk", true)
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	cs.position = offset
@@ -754,16 +789,22 @@ func _splat(pos: Vector3) -> void:
 # ---------------------------------------------------------------- geometry
 
 func _build_geometry() -> void:
+	walk_tag = theme == "escher"   # in the house of stairs every floor, wall and ceiling is somewhere to stand
 	for i in plan.areas.size():
 		var a: Dictionary = plan.areas[i]
 		here = Node3D.new()
 		add_child(here)
 		parts.append(here)
+		var fm: Material = m["checks"] if a["type"] == "mirror" else m["floor"]
+		var cm: Material = m["checks"] if a["type"] == "mirror" else m["ceil"]
+		var hole := _tower_rect(i)
 		for r in a["rects"] + a["alcoves"]:
 			var mid := Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
-			_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, -T * 0.5, 0), m["floor"])
+			_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, -T * 0.5, 0), fm)
 			if not theme in OPEN_SKY:
-				_box(Vector3(r.size.x, T, r.size.y), mid + Vector3(0, a["h"] + T * 0.5, 0), m["ceil"])
+				for c in _cut(r, hole):
+					var cmid := Vector3(c.position.x + c.size.x * 0.5, 0, c.position.y + c.size.y * 0.5)
+					_box(Vector3(c.size.x, T, c.size.y), cmid + Vector3(0, a["h"] + T * 0.5, 0), cm)
 		_area_lights(i)
 	for w in plan.walls:
 		here = parts[w["area"]]
@@ -771,6 +812,7 @@ func _build_geometry() -> void:
 	for l in plan.lintels:
 		here = parts[l["area"]]
 		_slab(l, l["y0"], l["y1"])
+	walk_tag = false
 	if not theme in OPEN_SKY:
 		_door_frames()
 	_signs()
@@ -3001,7 +3043,7 @@ func _torch(p: Vector3) -> void:
 
 # ---------------------------------------------------------------- contents
 
-const BAT_CHANCE := {"house": 0.45, "carnival": 0.3, "basement": 0.3, "laundry": 0.3, "club": 0.3, "theater": 0.4, "woods": 0.4, "jungle": 0.4}
+const BAT_CHANCE := {"house": 0.45, "carnival": 0.3, "basement": 0.3, "laundry": 0.3, "club": 0.3, "theater": 0.4, "woods": 0.4, "jungle": 0.4, "escher": 0.35}
 
 ## How busy each area is, x0.5 to x2 its usual count: a random walk along the floor that
 ## drifts rather than jumps, so busy and quiet stretches come and go without any set pattern.
@@ -5212,3 +5254,294 @@ func _house_tick(delta: float) -> void:
 			thunder.volume_db = rng.randf_range(-12.0, -5.0)
 			thunder.pitch_scale = rng.randf_range(0.8, 1.1)
 			thunder.play()
+
+
+# ---------------------------------------------------------------- the house of stairs
+
+func _decor_escher(i: int) -> void:
+	var a: Dictionary = plan.areas[i]
+	var h: float = a["h"]
+	for q in plan.islands:
+		if q["area"] != i:
+			continue
+		match q["kind"]:
+			"stairs":
+				_floor_stairs(q["rect"])
+			"table":
+				_furniture(Transform3D(Basis(), _rect_mid(q["rect"])), q["rect"])
+				_furniture(Transform3D(Basis(Vector3.RIGHT, PI), _rect_mid(q["rect"]) + Vector3(0, h, 0)), q["rect"])   # and again on the ceiling
+			"tower":
+				_penrose(q["rect"])
+	match a["type"]:
+		"relativity":
+			_wall_flights(i, 3)
+			_ceiling_flight(i)
+			for w in _pick_walls(i, 2, 3.0):
+				_lamp_from(w["mid"] + Vector3(0, rng.randf_range(3.0, h - 2.0), 0), w["n"])
+		"start":
+			_wall_flights(i, 1)   # one right away, so you try walking up to it
+		"mirror":
+			_lamp_from(area_center(i), Vector3.UP)   # the ceiling's lamp, hanging up off the floor
+		"closet":
+			var r: Rect2i = a["main"]
+			_furniture(Transform3D(Basis(Vector3.RIGHT, PI), _rect_mid(r) + Vector3(0, h, 0)), Rect2i(r.get_center() - Vector2i(1, 1), Vector2i(2, 2)))
+	if not plan.is_link(i) and a["type"] != "exit":
+		for w in _pick_walls(i, 2, 3.5):
+			if rng.randf() < 0.6:
+				_odd_door(w, h)
+
+
+func _rect_mid(r: Rect2i) -> Vector3:
+	return Vector3(r.position.x + r.size.x * 0.5, 0, r.position.y + r.size.y * 0.5)
+
+
+## Up to n walls of area i at least min_len long, picked at random.
+func _pick_walls(i: int, n: int, min_len: float) -> Array:
+	var ws := _walls_of(i, min_len)
+	for k in range(ws.size() - 1, 0, -1):
+		var j := rng.randi_range(0, k)
+		var tmp = ws[k]
+		ws[k] = ws[j]
+		ws[j] = tmp
+	return ws.slice(0, n)
+
+
+## A frame whose up is `up` and whose front is `fwd` (they must be square to each other).
+func _frame(up: Vector3, fwd: Vector3) -> Basis:
+	return Basis(up.cross(fwd), up, fwd)
+
+
+## A flight of stairs in its own frame: b.y is its up and it climbs toward b.z. Solid underneath,
+## with a ramp to walk on so you don't catch on every step.
+func _flight(at: Vector3, b: Basis, width: float, run: float, rise: float, landing := 1.2) -> Node3D:
+	var root := Node3D.new()
+	root.transform = Transform3D(b, at)
+	here.add_child(root)
+	var n := maxi(3, roundi(rise / 0.22))
+	for k in n:
+		var top := rise * (k + 1) / n
+		_box(Vector3(width, top, run / n), Vector3(0, top * 0.5, (k + 0.5) * run / n), m["stair"], false, root)
+	if landing > 0.0:
+		_box(Vector3(width, rise, landing), Vector3(0, rise * 0.5, run + landing * 0.5), m["stair"], true, root)
+	var hw := width * 0.5
+	var wedge := ConvexPolygonShape3D.new()
+	wedge.points = PackedVector3Array([Vector3(-hw, 0, 0), Vector3(hw, 0, 0), Vector3(-hw, 0, run), Vector3(hw, 0, run), Vector3(-hw, rise, run), Vector3(hw, rise, run)])
+	_collider(root, wedge)
+	return root
+
+
+## Stairs standing on the floor, going up to a landing and nowhere else.
+func _floor_stairs(r: Rect2i) -> void:
+	var along_x := r.size.x > r.size.y
+	var length := float(maxi(r.size.x, r.size.y))
+	var width := float(mini(r.size.x, r.size.y)) - 0.4
+	var landing := 1.2
+	var run := length - landing - 0.2
+	var dir := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	if rng.randf() < 0.5:
+		dir = -dir
+	_flight(_rect_mid(r) - dir * (length * 0.5 - 0.1), _frame(Vector3.UP, dir), width, run, minf(run / 1.5, 3.2), landing)
+
+
+## Stairs that belong to a wall. They stand out from it and climb straight up it, or along it,
+## always above head height so nothing on the floor runs into them.
+func _wall_flights(i: int, count: int) -> void:
+	var h: float = plan.areas[i]["h"]
+	for w in _pick_walls(i, count, 4.0):
+		var n: Vector3 = w["n"]
+		var along: Vector3 = w["along"] * (1.0 if rng.randf() < 0.5 else -1.0)
+		if h >= 8.0 and rng.randf() < 0.5:
+			_flight(w["mid"] + Vector3(0, 2.6, 0), _frame(n, Vector3.UP), 2.2, minf(h - 4.6, 6.0), 1.8, 1.0)
+		else:
+			var run := minf(w["len"] - 2.6, 6.5)
+			var y := clampf(h * 0.6, 3.8, h - 1.6)
+			_flight(w["mid"] - along * (run + 1.0) * 0.5 + Vector3(0, y, 0), _frame(n, along), 2.2, run, 1.6, 1.0)
+
+
+## A flight hanging off the ceiling, for whoever's down is up.
+func _ceiling_flight(i: int) -> void:
+	var r: Rect2i = plan.areas[i]["main"]
+	if r.size.x < 10 or r.size.y < 10:
+		return
+	var h: float = plan.areas[i]["h"]
+	var dir: Vector3 = [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)][rng.randi() % 4]
+	var c := area_center(i) + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
+	_flight(c - dir * 3.0 + Vector3(0, h, 0), _frame(Vector3.DOWN, dir), 2.4, 5.0, 2.0, 1.0)
+
+
+## A bulb on a cord that hangs toward its own down: from a wall it sticks out sideways.
+func _lamp_from(at: Vector3, n: Vector3, cord := 1.4) -> void:
+	var cyl := _cyl(0.012, 0.012, cord, at + n * cord * 0.5, m["dark"])
+	cyl.basis = _frame(n, Vector3.UP if absf(n.y) < 0.5 else Vector3.RIGHT)
+	var bulb := _sphere(0.1, 0.2, at + n * cord, G.emat(Color(1.0, 0.95, 0.85), 5.0))
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := OmniLight3D.new()
+	l.light_color = m["light"]
+	l.light_energy = 1.5
+	l.omni_range = 9.0
+	l.position = at + n * (cord + 0.2)
+	here.add_child(l)
+
+
+## A door in a wall that would only make sense if down were somewhere else: on its side, or upside down.
+func _odd_door(w: Dictionary, h: float) -> void:
+	var n: Vector3 = w["n"]
+	var along: Vector3 = w["along"]
+	var upv: Vector3 = [along, -along, Vector3.DOWN][rng.randi() % 3]
+	var y := h - 1.45 if upv == Vector3.DOWN else clampf(h * 0.55, 3.2, h - 1.0)
+	var c: Vector3 = w["mid"] + along * rng.randf_range(-0.3, 0.3) * (w["len"] - 3.2) + Vector3(0, y, 0)
+	var root := Node3D.new()
+	root.transform = Transform3D(Basis(upv.cross(n), upv, n), c)   # local up is the door's up, local +z comes out of the wall
+	here.add_child(root)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.1, 2.3)
+	_mi(q, Vector3(0, 0, 0.02), m["void"], root)
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.14, 2.44, 0.12), Vector3(sx * 0.62, 0, 0.06), m["door"], false, root)
+	_box(Vector3(1.38, 0.14, 0.12), Vector3(0, 1.22, 0.06), m["door"], false, root)
+	_box(Vector3(1.5, 0.12, 0.5), Vector3(0, -1.21, 0.25), m["stair"], false, root)   # its doorstep, sticking out where its floor would be
+
+
+## A table and two chairs filling rect r, in whatever frame xf says (upside down on a ceiling, say).
+func _furniture(xf: Transform3D, r: Rect2i) -> void:
+	var root := Node3D.new()
+	root.transform = xf
+	here.add_child(root)
+	var tw := float(r.size.x) - 0.7
+	var td := float(r.size.y) - 0.7
+	_box(Vector3(tw, 0.08, td), Vector3(0, 0.74, 0), m["dark"], false, root)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_box(Vector3(0.07, 0.7, 0.07), Vector3(sx * (tw * 0.5 - 0.08), 0.35, sz * (td * 0.5 - 0.08)), m["dark"], false, root)
+	var long_x := tw >= td
+	for s in [-1.0, 1.0]:
+		var ch := Node3D.new()
+		ch.position = Vector3(s * (tw * 0.5 - 0.1), 0, 0) if long_x else Vector3(0, 0, s * (td * 0.5 - 0.1))
+		ch.rotation.y = (PI * 0.5 if long_x else 0.0) + (PI if s > 0 else 0.0)
+		root.add_child(ch)
+		_box(Vector3(0.42, 0.05, 0.42), Vector3(0, 0.45, 0), m["dark"], false, ch)
+		_box(Vector3(0.42, 0.5, 0.05), Vector3(0, 0.72, -0.2), m["dark"], false, ch)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_box(Vector3(0.04, 0.45, 0.04), Vector3(sx * 0.18, 0.22, sz * 0.18), m["dark"], false, ch)
+	_collider(root, _shape_box(Vector3(tw, 0.8, td)), Vector3(0, 0.4, 0))
+
+
+## The way on is a hatch in the ceiling. You have to walk up a wall to get to it.
+func _ceiling_exit(cp: Vector3, h: float) -> void:
+	exit_pos = cp + Vector3(0, h, 0)
+	var root := Node3D.new()
+	root.transform = Transform3D(Basis(Vector3.RIGHT, PI), exit_pos)   # upside down: local up points at the floor
+	here.add_child(root)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.1, 2.1)
+	var hole := _mi(q, Vector3(0, 0.01, 0), m["void"], root)
+	hole.rotation.x = -PI * 0.5
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.14, 0.12, 2.36), Vector3(sx * 0.62, 0.06, 0), m["door"], false, root)
+		_box(Vector3(1.38, 0.12, 0.14), Vector3(0, 0.06, sx * 1.12), m["door"], false, root)
+	var hinge := Node3D.new()
+	hinge.position = Vector3(0, 0.05, -1.05)
+	hinge.rotation.x = -1.9   # the hatch, flung open
+	root.add_child(hinge)
+	_box(Vector3(1.08, 0.05, 2.05), Vector3(0, 0, 1.02), m["dark"], false, hinge)
+	var label := Label3D.new()
+	label.text = "EXIT"
+	label.font_size = 96
+	label.pixel_size = 0.004
+	label.outline_size = 0
+	label.double_sided = true
+	label.shaded = false
+	label.modulate = Color(3.0, 0.2, 0.15)
+	label.position = Vector3(0, 1.4, 1.3)
+	root.add_child(label)
+	var red := OmniLight3D.new()
+	red.light_color = Color(1.0, 0.15, 0.1)
+	red.light_energy = 1.4
+	red.omni_range = 6.0
+	red.position = Vector3(0, 1.4, 0.6)
+	root.add_child(red)
+
+
+func _tower_rect(i: int) -> Rect2i:
+	for q in plan.islands:
+		if q["area"] == i and q["kind"] == "tower":
+			return q["rect"]
+	return Rect2i()
+
+
+## r with the hole cut out of it, as up to four rects.
+func _cut(r: Rect2i, hole: Rect2i) -> Array:
+	if hole.size == Vector2i.ZERO or not r.intersects(hole):
+		return [r]
+	var out := []
+	for q in [Rect2i(r.position.x, r.position.y, r.size.x, hole.position.y - r.position.y),
+			Rect2i(r.position.x, hole.end.y, r.size.x, r.end.y - hole.end.y),
+			Rect2i(r.position.x, hole.position.y, hole.position.x - r.position.x, hole.size.y),
+			Rect2i(hole.end.x, hole.position.y, r.end.x - hole.end.x, hole.size.y)]:
+		if q.size.x > 0 and q.size.y > 0:
+			out.append(q)
+	return out
+
+
+## The Penrose stair: a tower of four flights round a solid core, every flight going up. It is built
+## four laps high, and once you climb into the third lap you are moved down one, onto a lap that
+## looks the same in every direction, so up never ends. Down gets you back to the door.
+func _penrose(r: Rect2i) -> void:
+	var o := Vector3(r.position.x, 0, r.position.y)
+	var top := LAP * 4.0 + 4.0
+	tower = Rect2(o.x + 0.5, o.z + 0.5, 7.0, 7.0)
+	# its surfaces repeat every lap, so being moved down one changes nothing you can see
+	var mats := {}
+	for k in ["wall", "floor", "stair"]:
+		mats[k] = m[k].duplicate()
+		mats[k].set_shader_parameter("wrap_y", LAP)
+	var keep := m.duplicate()
+	m.merge(mats, true)
+	_box(Vector3(8.0, top, 0.5), o + Vector3(4.0, top * 0.5, 0.25), m["wall"])
+	_box(Vector3(8.0, top, 0.5), o + Vector3(4.0, top * 0.5, 7.75), m["wall"])
+	_box(Vector3(0.5, top, 7.0), o + Vector3(7.75, top * 0.5, 4.0), m["wall"])
+	_box(Vector3(0.5, top, 5.0), o + Vector3(0.25, top * 0.5, 5.0), m["wall"])
+	_box(Vector3(0.5, top - 2.6, 2.0), o + Vector3(0.25, 2.6 + (top - 2.6) * 0.5, 1.5), m["wall"])   # over the door
+	_box(Vector3(3.0, top, 3.0), o + Vector3(4.0, top * 0.5, 4.0), m["wall"])   # the core
+	_box(Vector3(8.0, 0.5, 8.0), o + Vector3(4.0, top + 0.25, 4.0), m["wall"])
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.14, 2.6, 0.14), o + Vector3(-0.05, 1.3, 1.5 + sx * 1.0), m["door"], false)
+	var corners := [Vector3(1.5, 0, 1.5), Vector3(6.5, 0, 1.5), Vector3(6.5, 0, 6.5), Vector3(1.5, 0, 6.5)]
+	var starts := [Vector3(2.5, 0, 1.5), Vector3(6.5, 0, 2.5), Vector3(5.5, 0, 6.5), Vector3(1.5, 0, 5.5)]
+	var dirs := [Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1)]
+	var step := LAP / 4.0
+	for lap in range(-1, 3):
+		var y0 := (lap + 1) * LAP
+		for k in 4:
+			var y := y0 + k * step
+			# the bottom lap is solid down to the ground, the rest are slabs with room to walk under
+			var under := y if lap < 0 else 0.3
+			if under > 0.0:
+				_box(Vector3(2.0, under, 2.0), o + corners[k] + Vector3(0, y - under * 0.5, 0), m["floor"])
+				var along: Vector3 = dirs[k]
+				var size := Vector3(3.0, under, 2.0) if along.x != 0.0 else Vector3(2.0, under, 3.0)
+				_box(size, o + starts[k] + along * 1.5 + Vector3(0, y - under * 0.5, 0), m["stair"])
+			_flight(o + starts[k] + Vector3(0, y, 0), _frame(Vector3.UP, dirs[k]), 2.0, 3.0, step, 0.0)
+			var l := OmniLight3D.new()
+			l.light_color = m["light"]
+			l.light_energy = 1.4
+			l.omni_range = 4.2
+			l.position = o + corners[k] + Vector3(0, y + 2.4, 0)
+			here.add_child(l)
+	m = keep
+	G.main.spawn_pickup("paint", o + corners[2] + Vector3(0, LAP + 2.0 * step + 0.05, 0))   # halfway up, for the trouble
+
+
+func _physics_process(_delta: float) -> void:
+	if tower.size == Vector2.ZERO or G.player == null or G.state != "play":
+		return
+	var p: Vector3 = G.player.global_position
+	if p.y > LAP * 2.0 + 0.6 and tower.has_point(Vector2(p.x, p.z)):
+		G.player.global_position.y -= LAP
+		G.player.safe_pos.y = minf(G.player.safe_pos.y, LAP * 2.0)
+		tower_laps += 1
+		if tower_laps == 2:
+			G.main.hud.flash_msg("these stairs keep going.")
+		elif tower_laps == 4:
+			G.main.hud.flash_msg("every flight goes up. try going down.")

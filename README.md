@@ -25,8 +25,8 @@ Everything (levels, models, sound, music) is generated in code, except the spray
 ## Layout
 
 - `scripts/` game code (GDScript): `main.gd` runs the game, `level.gd` builds floors, `player.gd`, `enemy.gd`, `npc.gd`, `sfx.gd` (procedural audio)
-- `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), enemies, cinema screen
+- `shaders/` the trip: `postfx` (screen effects), `neon_surface` (walls that go neon when high), `litho` (the ink-drawn walls of floor 7), enemies, cinema screen
 
-Start on a later floor: `play.bat 4` goes straight to the boss, `play.bat 5` starts in the woods, `play.bat 6` in the jungle.
+Start on a later floor: `play.bat 4` goes straight to the boss, `play.bat 5` starts in the woods, `play.bat 6` in the jungle, `play.bat 7` in the House of Stairs, where you can walk onto walls and ceilings and the exit is a hatch in the ceiling.
 
 Test screenshot: `Godot_v4.7.2-stable_win64.exe --path . -- --shot=out.png --floor=2 --fumes=0.7`
