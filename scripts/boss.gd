@@ -13,7 +13,7 @@ const CHARGE := 4.6         # when you're across the room. you can always walk a
 const TURN := 1.35
 const STAGGER := 0.5        # how long losing a mushroom or an eye stops it
 const STAND := 2.35
-const ROAM := 7.3           # how far its middle gets from the middle of the room, each way. its jaws reach the corners from there
+const OFF_WALL := 4.2       # how close its middle gets to a wall. its jaws reach the corners from there
 const FEMUR := 2.4
 const TIBIA := 3.2
 const BITE_REACH := 4.3
@@ -23,6 +23,7 @@ const STOMP_WINDUP := 0.75
 const STOMP_REACH := 6.0    # you can get out of this one if you go when it rears up
 
 var arena := Vector3.ZERO
+var room := 11.5            # from the middle of the room to each wall
 var awake := false
 var dead := false
 var state := "sleep"        # sleep, rise, walk, bite_wind, bite, spit_wind, stomp_wind, stomp, stagger, dead
@@ -542,12 +543,14 @@ func _turn(ang: float, step: float) -> void:
 
 func _step(d: float) -> void:
 	var off := global_position - global_transform.basis.z * d - arena
-	global_position = arena + Vector3(clampf(off.x, -ROAM, ROAM), 0, clampf(off.z, -ROAM, ROAM))
+	var far := room - OFF_WALL
+	global_position = arena + Vector3(clampf(off.x, -far, far), 0, clampf(off.z, -far, far))
 
 
 ## The same spot, or the nearest one that isn't in the wall.
 func _inside(p: Vector3) -> Vector3:
-	return Vector3(clampf(p.x, arena.x - 9.3, arena.x + 9.3), p.y, clampf(p.z, arena.z - 9.3, arena.z + 9.3))
+	var far := room - 2.2
+	return Vector3(clampf(p.x, arena.x - far, arena.x + far), p.y, clampf(p.z, arena.z - far, arena.z + far))
 
 
 func _in_jaws(p, slack: float) -> bool:

@@ -139,7 +139,7 @@ func _fungus(real: Color, neon: Color, gills := 0.0, spots := 1.0) -> ShaderMate
 	return mat
 
 
-## One cramped cave with the boss in it, arena_half each way from the middle. Flat floor, nowhere to hide.
+## One cave with the boss in it, arena_half each way from the middle. Flat floor, nowhere to hide.
 func _build_cellar() -> void:
 	exit_pos = Vector3(9999, 0, 9999)   # no way out until it's dead
 	var elephant: bool = G.main.boss_pick == "elephant"
@@ -148,9 +148,9 @@ func _build_cellar() -> void:
 		arena_mid = Vector3(0, 0, -8.5)
 		H = 11.0
 	else:
-		arena_half = 11.5
-		arena_mid = Vector3(0, 0, -4.5)
-		H = 10.5
+		arena_half = 17.75   # halfway between the first one (24) and the cramped one (11.5)
+		arena_mid = Vector3(0, 0, -10.75)
+		H = 12.5
 	var big := arena_half / 10.0
 	var mid := arena_mid
 	var w := arena_half * 2.0 + T
@@ -176,17 +176,18 @@ func _build_cellar() -> void:
 	# you want to see it coming
 	var front := OmniLight3D.new()
 	front.light_color = Color(1.0, 0.8, 0.55)
-	front.light_energy = 9.0
-	front.omni_range = 25.0
+	front.light_energy = 9.0 if elephant else 14.0
+	front.omni_range = 25.0 if elephant else 32.0
 	front.position = mid + Vector3(1.5, H - 1.5, arena_half * 0.68)
 	add_child(front)
 	_sphere(0.16, 0.32, front.position, G.emat(Color(1.0, 0.8, 0.5), 6.0))
 	_cyl(0.015, 0.015, 1.5, front.position + Vector3(0, 0.75, 0), m["metal"])
 	var r := arena_half - 1.0
-	for i in 16:
+	var more := 1 if elephant else 2
+	for i in 16 * more:
 		var sh := rng.randf_range(0.8, 2.2)
 		_cyl(rng.randf_range(0.25, 0.7), 0.02, sh, mid + Vector3(rng.randf_range(-r, r), H - sh * 0.5, rng.randf_range(-r, r)), m["wall"], false, null, 7)
-	for i in 12:
+	for i in 12 * more:
 		var rl := rng.randf_range(1.0, 2.6)
 		var rt := _cyl(0.07, 0.02, rl, mid + Vector3(rng.randf_range(-r, r), H - rl * 0.5, rng.randf_range(-r, r)), m["wood"], false, null, 5)
 		rt.rotation = Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
@@ -220,7 +221,9 @@ func _build_cellar() -> void:
 	G.main.spawn_pickup("shroom", mid + Vector3(8.0, 0, -2.0) * big)
 	var boss = ELEPHANT.new() if elephant else BOSS.new()
 	boss.arena = mid
-	boss.position = mid + Vector3(0, 0, -4.0) * big   # facing you. it's on you as soon as you land
+	if not elephant:
+		boss.room = arena_half
+	boss.position = mid + (Vector3(0, 0, -4.0) * big if elephant else Vector3(0, 0, 1.6))   # facing you, 12 m off. it's on you as soon as you land
 	boss.rotation.y = PI
 	G.main.world.add_child(boss)
 
@@ -284,38 +287,38 @@ func _grove(mid: Vector3) -> void:
 		edge.position = mid + out * (rim - 0.85) + Vector3(0, 2.0, 0)
 		edge.rotation.y = turn
 		# the towering ones, nothing right behind where you land or in front of the cave
-		var spots := [-0.78, -0.36, 0.4, 0.8] if d.x != 0 else [-0.5, 0.5]
+		var spots := [-0.82, -0.5, -0.18, 0.2, 0.52, 0.84] if d.x != 0 else [-0.76, -0.47, 0.47, 0.76]
 		for k in spots.size():
 			var p: Vector3 = mid + out * (rim - rng.randf_range(0.75, 1.1)) + along * (spots[k] * rim + rng.randf_range(-0.4, 0.4))
 			_giant(p, rng.randf_range(0.98, 1.2), neons[(di + k) % 4])
 			if k % 2 == 0:
 				_grove_light(p - out * 1.8 + Vector3(0, 4.0, 0), neons[(di + k) % 4], 14.0, 3.2)
 		# and a crowd of smaller ones under them
-		for k in 5:
+		for k in 8:
 			var q := mid + out * (rim - rng.randf_range(0.5, 1.1)) + along * rng.randf_range(-0.92, 0.92) * rim
 			if d.x == 0 and d.y < 0 and absf(q.x - mid.x) < 4.5:
 				continue
 			_giant(q + Vector3(0, 0.3, 0), rng.randf_range(0.28, 0.52), neons[rng.randi() % 4])
-		for k in 16:
+		for k in 25:
 			_shroom_model(mid + out * (rim - rng.randf_range(0.5, 1.7)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, 0.45, 0), rng.randf_range(0.5, 2.0))
 		# green stuff, thickest at the wall
-		for k in 14:
+		for k in 22:
 			var q := mid + out * (rim - rng.randf_range(0.5, 1.75)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, rng.randf_range(0.25, 0.7), 0)
 			if d.y > 0 and absf(q.x - mid.x) < 3.5:
 				continue   # you land here
 			var fern := rng.randf() < 0.7
 			var sc := rng.randf_range(0.9, 1.8) if fern else rng.randf_range(0.5, 0.95)
 			_wpush("fern" if fern else "broad0", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3.ONE * sc), q), false)
-		for k in 4:
+		for k in 6:
 			var q := mid + out * (rim - rng.randf_range(0.4, 0.9)) + along * rng.randf_range(-0.95, 0.95) * rim
 			if d.x == 0 and d.y < 0 and absf(q.x - mid.x) < 4.5:
 				continue
 			_wbush(q + Vector3(0, 0.4, 0), rng.randf_range(1.2, 1.9), rng.randf_range(1.1, 2.1), false)
 		# brackets and vines up the rock
-		for k in 7:
+		for k in 11:
 			var br := _sphere(rng.randf_range(0.3, 0.75), 0.3, mid + out * (rim - rng.randf_range(0.5, 0.9)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, rng.randf_range(1.8, 7.0), 0), _fungus(Color(0.4, 0.29, 0.17), neons[rng.randi() % 4]), null, true)
 			br.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, 0)
-		for k in 14:
+		for k in 22:
 			var l := rng.randf_range(2.0, 6.5)
 			_wpush("vine", Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.06, 0.06), 0, rng.randf_range(-0.06, 0.06))) * Basis.from_scale(Vector3(1.4, l, 1.4)), mid + out * (rim - rng.randf_range(0.6, 1.3)) + along * rng.randf_range(-0.97, 0.97) * rim + Vector3(0, H - l * 0.5, 0)), false)
 	# palms leaning in from the corners
@@ -324,7 +327,7 @@ func _grove(mid: Vector3) -> void:
 		for k in 2:
 			_wpush("palm0", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.8, 1.05)), mid + c * (rim - rng.randf_range(1.0, 1.8)) + Vector3(0, 0.6 + k * 0.9, 0)), false)
 	# moss on the open floor. flat: you walk over it
-	for i in 34:
+	for i in 80:
 		_wpush("moss", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3(rng.randf_range(0.6, 2.2), 0.035, rng.randf_range(0.5, 1.4))), mid + Vector3(rng.randf_range(-rim, rim), 0.0, rng.randf_range(-rim, rim)) * 0.85), false)
 	_wflush()
 	_fit(steps, false)
@@ -357,7 +360,7 @@ func _grove(mid: Vector3) -> void:
 	# spores, in the air everywhere. dust, till you're high
 	for i in 3:
 		var ps := CPUParticles3D.new()
-		ps.amount = 70
+		ps.amount = 160
 		ps.lifetime = 9.0
 		ps.preprocess = 9.0
 		ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -393,7 +396,7 @@ func _grove_light(p: Vector3, col: Color, reach: float, energy: float) -> void:
 func _creek(mid: Vector3) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 40
+	var n := 60
 	var rows := []
 	for i in n + 1:
 		var z := lerpf(-arena_half + 0.2, arena_half - 1.0, float(i) / n)
