@@ -1,4 +1,4 @@
-"""Driving darksynth for NOT AGAIN. Generative composer + arranger + mixer.
+"""Driving darksynth for PAINT HUFFING SIMULATOR. Generative composer + arranger + mixer.
 
 Carries on from chess_music/song.py (the chill club-bathroom version), retuned to drive:
 straight four-on-the-floor, a rolling 16th distorted bass, 16th arps, a sparse dark lead,

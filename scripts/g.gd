@@ -46,7 +46,7 @@ const ACTIONS := [
 	["move_left", "STRAFE LEFT"], ["move_right", "STRAFE RIGHT"],
 	["jump", "JUMP"], ["fire", "FIRE / LOAD A ROUND"],
 	["reload", "CYLINDER OPEN / SHUT"], ["huff", "HUFF PAINT"],
-	["melee", "NAIL BAT"], ["interact", "GO DEEPER"],
+	["melee", "NAIL BAT"], ["interact", "PICK UP / GO DEEPER"],
 ]
 ## Factory bindings: action -> {"keys": [physical keycodes], "buttons": [mouse buttons]}.
 ## Esc always pauses and is not rebindable.
@@ -64,6 +64,11 @@ const DEFAULT_BINDS := {
 	"pause": {"keys": [KEY_ESCAPE], "buttons": []},
 }
 var invert_y := false
+## The settings screen's sliders: id -> [least, most]. The values are kept as they're used.
+const SLIDERS := {"mouse_speed": [0.2, 3.0], "fov": [60.0, 110.0], "vol_all": [0.0, 1.0], "vol_music": [0.0, 1.0]}
+const SLIDER_DEFAULTS := {"mouse_speed": 1.0, "fov": 82.0, "vol_all": 1.0, "vol_music": 1.0}
+var tuned := SLIDER_DEFAULTS.duplicate()
+var fullscreen := false
 var _persist := false   # test runs never read or write settings.cfg
 
 
@@ -77,6 +82,10 @@ func load_controls(use_saved: bool) -> void:
 		var cf := ConfigFile.new()
 		if cf.load(SETTINGS_PATH) == OK:
 			invert_y = cf.get_value("mouse", "invert_y", false)
+			fullscreen = cf.get_value("settings", "fullscreen", false)
+			for s in SLIDERS:
+				tuned[s] = clampf(float(cf.get_value("settings", s, SLIDER_DEFAULTS[s])), SLIDERS[s][0], SLIDERS[s][1])
+			_apply_volume()
 			for a in ACTIONS:
 				var v = cf.get_value("controls", a[0], null)
 				if v is Dictionary and v.has("keys") and v.has("buttons"):
@@ -91,14 +100,43 @@ func save_controls() -> void:
 	var cf := ConfigFile.new()
 	cf.load(SETTINGS_PATH)
 	cf.set_value("mouse", "invert_y", invert_y)
+	cf.set_value("settings", "fullscreen", fullscreen)
+	for s in SLIDERS:
+		cf.set_value("settings", s, tuned[s])
 	for a in ACTIONS:
 		cf.set_value("controls", a[0], binds[a[0]])
 	cf.save(SETTINGS_PATH)
 
 
+## Where a slider sits, 0..1.
+func slider(id: String) -> float:
+	return inverse_lerp(SLIDERS[id][0], SLIDERS[id][1], tuned[id])
+
+
+func set_slider(id: String, k: float) -> void:
+	tuned[id] = lerpf(SLIDERS[id][0], SLIDERS[id][1], clampf(k, 0.0, 1.0))
+	if id == "vol_all":
+		_apply_volume()
+
+
+func slider_text(id: String) -> String:
+	match id:
+		"mouse_speed":
+			return "%.2f" % tuned[id]
+		"fov":
+			return "%d" % roundi(tuned[id])
+	return "%d%%" % roundi(tuned[id] * 100.0)
+
+
+func _apply_volume() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(tuned["vol_all"], 0.0001)))
+
+
 func reset_controls() -> void:
 	var keep := _persist
+	var inv := invert_y
 	load_controls(false)
+	invert_y = inv
 	_persist = keep
 	save_controls()
 
@@ -147,7 +185,26 @@ func _ready() -> void:
 	sounds = Sfx.build_all()
 
 
-func _process(_delta: float) -> void:
+## The colours strobe because hue = fumes * TIME, so they go as fast as the fumes climb. These two climb
+## no faster than fumes and trip did before HUFF_PACE, so a quicker huff doesn't mean quicker strobing.
+## For the hue * TIME lines only. (jumps, like a floor mushroom, go straight through)
+var hue_fumes := 0.0
+var hue_trip := 0.0
+var _was := Vector2.ZERO
+
+
+func _follow(hue: float, was: float, now: float, rate: float, delta: float) -> float:
+	if absf(now - was) > 0.05:
+		hue += now - was
+	return move_toward(hue, now, rate * delta)
+
+
+func _process(delta: float) -> void:
+	hue_fumes = _follow(hue_fumes, _was.x, fumes, 0.15, delta)
+	hue_trip = _follow(hue_trip, _was.y, trip, 0.07, delta)
+	_was = Vector2(fumes, trip)
+	RenderingServer.global_shader_parameter_set("hue_fumes", hue_fumes)
+	RenderingServer.global_shader_parameter_set("hue_trip", hue_trip)
 	RenderingServer.global_shader_parameter_set("fumes", fumes)
 	RenderingServer.global_shader_parameter_set("trip", trip)
 

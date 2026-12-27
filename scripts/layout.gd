@@ -177,6 +177,8 @@ func _pick(last: String) -> String:
 	return types.keys()[1]
 
 
+## A jump takes the top of your head to 2.67 m. Doorways and halls are never under 3, so you can always
+## jump through (the trim hangs 0.12 into it), and rooms leave space over the door for the sign.
 func _height(type: String) -> float:
 	match theme:
 		"woods":
@@ -185,28 +187,28 @@ func _height(type: String) -> float:
 			return JUNGLE_H
 		"laundry":
 			if type == "hall":
-				return 2.8
-			return {"door": 2.6, "exit": 4.2, "aisles": 4.4, "plaza": 5.0}.get(type, 3.6)
+				return 3.0
+			return {"door": 3.0, "exit": 4.2, "aisles": 4.4, "plaza": 5.0}.get(type, 3.6)
 		"carnival":
 			return CARNIVAL_H   # open sky, so all one height: no lintels
 		"house":
 			if type == "hall":
-				return 2.7
-			return {"door": 2.4, "start": 3.8, "exit": 3.8, "closet": 2.7, "parlor": 3.8, "dining": 3.6,
-					"library": 4.2, "bedroom": 3.3}.get(type, 3.4)
+				return 3.0
+			return {"door": 3.0, "start": 3.8, "exit": 3.8, "closet": 3.5, "parlor": 3.8, "dining": 3.6,
+					"library": 4.2, "bedroom": 3.6}.get(type, 3.6)
 		"club":
 			if type == "hall":
-				return 2.8
-			return {"door": 2.6, "exit": 4.2, "closet": 3.0, "dancefloor": 7.5, "bar": 4.2, "lounge": 3.6}.get(type, 3.8)
+				return 3.0
+			return {"door": 3.0, "exit": 4.2, "closet": 3.5, "dancefloor": 7.5, "bar": 4.2, "lounge": 3.6}.get(type, 3.8)
 		"theater":
 			if type == "hall":
 				return [3.0, 6.0, 8.0][rng.randi() % 3]
 			return {"door": 3.0, "exit": 4.2, "closet": 4.0, "lobby": 5.5, "auditorium": 9.0}.get(type, 7.0)
 	if type == "hall":
-		return [2.6, 2.9, 5.5][rng.randi() % 3]
+		return [3.0, 3.2, 5.5][rng.randi() % 3]
 	if type == "door":
-		return 2.4
-	return 4.5 if type in ["start", "exit"] else rng.randf_range(3.2, 4.6)
+		return 3.0
+	return 4.5 if type in ["start", "exit"] else rng.randf_range(3.6, 4.6)
 
 
 # ---------------------------------------------------------------- placing pieces

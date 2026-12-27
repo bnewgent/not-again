@@ -1,6 +1,6 @@
 extends Node3D
 class_name Pickup
-## paint can / floor shroom / spare bullets
+## paint can / floor shroom
 
 var kind := "paint"
 var t := 0.0
@@ -26,11 +26,6 @@ func _ready() -> void:
 			cap.height = 0.25
 			cap.is_hemisphere = true
 			_part(cap, G.neon_mat(Color(0.5, 0.35, 0.22), col, 0.05, 0.0, 1.0, 0.4, 0.7), Vector3(0, 0.12, 0))
-		_:
-			col = Color(1.0, 0.75, 0.3)
-			_part(_box(Vector3(0.3, 0.14, 0.2)), _mat(Color(0.25, 0.3, 0.2)), Vector3.ZERO)
-			for i in 2:
-				_part(_cyl(0.025, 0.025, 0.14), _mat(col, 0.9, 0.3), Vector3(-0.05 + i * 0.1, 0.13, 0))
 
 
 func _process(delta: float) -> void:
@@ -58,12 +53,6 @@ func _cyl(rt: float, rb: float, h: float) -> CylinderMesh:
 	c.height = h
 	c.radial_segments = 12
 	return c
-
-
-func _box(s: Vector3) -> BoxMesh:
-	var b := BoxMesh.new()
-	b.size = s
-	return b
 
 
 func _mat(col: Color, metal := 0.0, rough := 0.6) -> StandardMaterial3D:

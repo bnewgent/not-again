@@ -1,5 +1,5 @@
 extends Node
-## NOT AGAIN - game manager. Builds everything in code.
+## PAINT HUFFING SIMULATOR - game manager. Builds everything in code.
 const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
 const MUSIC := preload("res://scripts/music.gd")
 
@@ -11,6 +11,7 @@ var player: Player
 var env: Environment
 var post_mat: ShaderMaterial
 var hud: HUD
+var menu: Menu
 var music: AudioStreamPlayer
 var mus   # music.gd
 var enemies: Array = []
@@ -35,9 +36,14 @@ const DAY_SKY := Color(0.55, 0.62, 0.45)   # what shows through the jungle canop
 
 # debug screenshot mode: godot --path . -- --shot=out.png --floor=2 --fumes=0.6
 var start_floor := 1
+var bullets_home := false   # the boss is dead: every bullet flies back to you
+var boss_pick := "roach"     # or "elephant"
 var rebinding := ""   # the action waiting for a key on the pause screen
 var woods_loop := false   # play.bat woods (or jungle): every floor is a fresh woods, dying starts you in the woods again
 var testing := false   # any "-- --flag" run: never touches the real mouse or takes focus
+var watch_kind := ""   # play.bat watch KIND: spectate one enemy going at a dummy of you (watch.gd)
+var watch = null
+var visuals = null   # play.bat visuals: psychedelic visual dev room
 var shot_path := ""
 var shot_frames := 0
 var shot_fumes := 0.0
@@ -57,10 +63,23 @@ func _ready() -> void:
 		elif a == "--start=jungle":   # same for the jungle
 			woods_loop = true
 			start_floor = 6
+		elif a == "--start=elephant":   # the other boss, being tried out. not in the normal run
+			boss_pick = "elephant"
+			start_floor = 4
+		elif a.begins_with("--watch"):   # a window you use, so not a test. no kind: the rat, Tab for the rest
+			watch_kind = a.substr(8) if a.length() > 8 else "rat"
+			if watch_kind == "":
+				watch_kind = "rat"
+		elif a == "--high":
+			pass   # the dev room's high look (watch.gd and --bosslook read it): not a test by itself
+		elif a == "--visuals":
+			pass   # visual dev room (visuals.gd): interactive, not a test
 		elif a.begins_with("--start="):   # a normal game, just from a later floor
 			start_floor = maxi(1, a.substr(8).to_int())
 		else:
 			testing = true
+			if a.begins_with("--boss="):
+				boss_pick = a.substr(7)
 	if testing:
 		get_window().unfocusable = true
 	_setup_input()
@@ -75,7 +94,17 @@ func _ready() -> void:
 	_setup_env()
 	_setup_canvas()
 	_parse_args()
-	if shot_path != "" and not ("--title" in OS.get_cmdline_user_args()):
+	if watch_kind != "":
+		watch = load("res://scripts/watch.gd").new()
+		add_child(watch)
+		watch.start(watch_kind)
+		if shot_end_override > 0:
+			shot_end = shot_end_override
+	elif "--visuals" in OS.get_cmdline_user_args():
+		_grab_mouse()
+		visuals = load("res://scripts/visuals.gd").new()
+		add_child(visuals)
+	elif shot_path != "" and not ("--title" in OS.get_cmdline_user_args()):
 		_start_shot()
 	else:
 		start_title()
@@ -85,6 +114,8 @@ func _ready() -> void:
 
 func _setup_input() -> void:
 	G.load_controls(not testing)
+	if G.fullscreen and not testing:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 func _key_bound(k: int) -> bool:
@@ -92,24 +123,6 @@ func _key_bound(k: int) -> bool:
 		if k in G.binds[a]["keys"]:
 			return true
 	return false
-
-
-## A click on the pause screen: a row of hud.gd's menu.
-func _pause_click(hit: String) -> void:
-	match hit:
-		"":
-			return
-		"resume":
-			_pause(false)
-			return
-		"invert":
-			G.invert_y = not G.invert_y
-			G.save_controls()
-		"reset":
-			G.reset_controls()
-		_:
-			rebinding = hit
-	G.play("cyl_open", null, -8.0)
 
 
 ## Waiting for the new key: the next key or mouse button press takes the action. Esc cancels.
@@ -191,6 +204,8 @@ func _setup_canvas() -> void:
 	add_child(cl2)
 	hud = HUD.new()
 	cl2.add_child(hud)
+	menu = Menu.new()
+	cl2.add_child(menu)
 
 
 func _apply_theme(theme: String) -> void:
@@ -265,7 +280,7 @@ func start_run() -> void:
 	G.floor_num = start_floor
 	G.kills = 0
 	player.reset_run()
-	player.has_gun = start_floor > 1   # the rat is only on floor 1
+	player.has_gun = start_floor > 1   # on floor 1 it's lying on the table
 	G.state = "play"
 	input_block = 0.3
 	_grab_mouse()
@@ -286,6 +301,7 @@ func load_floor(n: int) -> void:
 	enemies.clear()
 	npcs.clear()
 	boss = null
+	bullets_home = false
 	peace = true
 	level = Level.new()
 	world.add_child(level)
@@ -323,12 +339,18 @@ func _pause(on: bool) -> void:
 
 
 func _grab_mouse() -> void:
-	if not testing:
+	if not testing and watch_kind == "":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func is_fullscreen() -> bool:
+	return DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+
+
 func toggle_fullscreen() -> void:
-	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+	G.fullscreen = not is_fullscreen()
+	G.save_controls()
+	if not G.fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -350,33 +372,27 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if G.state == "play":
 			_pause(true)
-		elif G.state == "paused":
-			_pause(false)
+		else:
+			menu.back()
 		return
 	var clicked: bool = event is InputEventMouseButton and event.pressed
-	var key: bool = event is InputEventKey and event.pressed and not event.echo
 	match G.state:
-		"title":
-			if clicked or key:
-				start_run()
-		"dead":
-			if dead_t > 1.2 and (clicked or key):
-				start_run()
-		"paused":
-			if clicked:
-				_pause_click(hud.menu_hit(event.position))
+		"title", "dead", "paused":
+			menu.input(event)
 		"play":
-			if clicked and not testing and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			if clicked and not testing and watch == null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				_grab_mouse()
 				input_block = 0.2
 
 
 # ---------------------------------------------------------------- NPCs
 
+const RAT_IS_IN := false
+
 func _spawn_npcs() -> void:
-	# just the rat, just once: he walks up in the very first room and hands you the gun.
-	# after you leave that room you never see him again (for now).
-	if G.floor_num != 1:
+	# the synthwave rat used to walk up in the very first room and hand you the gun. he's out for now:
+	# it's on a table instead (level.gd, _gun_table)
+	if not RAT_IS_IN or G.floor_num != 1:
 		return
 	var cp := level.area_center(0)
 	var rat := NPC.new()
@@ -387,14 +403,56 @@ func _spawn_npcs() -> void:
 	world.add_child(rat)
 
 
-func _give_gun() -> void:
+func take_gun() -> void:
 	player.has_gun = true
 	player.chamber = 6
 	G.play("cyl_close")
+	hud.flash_msg("a revolver. six heavy rounds.")
+
+
+func _give_gun() -> void:
+	take_gun()
 	hud.flash_msg("the rat hands you a revolver. six heavy rounds.")
 
 
 # ---------------------------------------------------------------- spawning
+
+## Test: at the top of a jump, does your head hit anything along the way through, doorways and halls?
+func _jump_check() -> void:
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.38
+	cap.height = 1.75
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = 1 | 32
+	q.exclude = [player.get_rid()]
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var top: float = player.JUMP * player.JUMP / (2.0 * player.GRAV)
+	var bumps := 0
+	var low := 99.0
+	for i in level.plan.areas.size():
+		if i % 2 == 1:
+			low = minf(low, level.plan.areas[i]["h"])
+	var spots := 0
+	for k in level.plan.path.size() - 1:
+		for f in 4:
+			var at: Vector3 = level.plan.pos(level.plan.path[k]).lerp(level.plan.pos(level.plan.path[k + 1]), f / 4.0)
+			var hit := []
+			for y in [0.05, top + 0.02]:
+				q.transform = Transform3D(Basis(), at + Vector3(0, y + 0.875, 0))
+				hit.append(space.intersect_shape(q, 4))
+			if not hit[0].is_empty():
+				continue   # furniture. you can't stand there anyway
+			spots += 1
+			if not hit[1].is_empty():
+				bumps += 1
+				print("[Info] head hits ", hit[1][0].collider.get_path(), " at ", at, " in ", level.plan.areas[level.plan.tile[level.plan.path[k]]]["type"])
+	q.transform = Transform3D(Basis(), level.exit_pos + Vector3(0, top + 0.02 + 0.875, 0))
+	for hit in space.intersect_shape(q, 4):   # the door down
+		bumps += 1
+		print("[Info] head hits ", hit.collider.get_path(), " in the door down")
+	print("[%s] jumped at %d spots, %d bumps. you reach %.2f m, lowest way through %.2f m" % ["Fail" if bumps else "Pass", spots, bumps, top + 1.75, low])
+
 
 func spawn_enemy(kind: int, pos: Vector3) -> void:
 	var e: Enemy = load("res://scripts/big_cat.gd").new() if kind == Enemy.Kind.CAT else Enemy.new()
@@ -445,6 +503,7 @@ func _process(delta: float) -> void:
 				npcs.erase(n)
 				n.queue_free()
 	var tt := Time.get_ticks_msec() * 0.001
+	player.vm.visible = G.state != "title"
 	if G.state == "title":
 		G.fumes = 0.45 + 0.35 * sin(tt * 0.5)
 		G.trip = 0.2
@@ -467,7 +526,7 @@ func _process(delta: float) -> void:
 	# daylight goes down as you come up, or the neon would be lost in it
 	var day := clampf((f + tr) * 1.4, 0.0, 1.0) if level != null and level.theme == "jungle" else 0.0
 	env.ambient_light_energy = base_ambient * (1.0 - 0.75 * day)
-	env.fog_light_color = _hue(base_fog, (f + tr) * tt * 0.05) * (1.0 + f * 1.5) * (1.0 - 0.82 * day)
+	env.fog_light_color = _hue(base_fog, (G.hue_fumes + G.hue_trip) * tt * 0.05) * (1.0 + f * 1.5) * (1.0 - 0.82 * day)
 	if day > 0.0 or (level != null and level.theme == "jungle"):
 		env.background_color = DAY_SKY * (1.0 - 0.85 * day)
 	env.glow_intensity = 0.9 + f * 0.8
@@ -493,6 +552,8 @@ func _process(delta: float) -> void:
 			slow_target = 1.0
 	else:
 		slow_target = 1.0
+	if watch != null:
+		slow_target = watch.speed
 	Engine.time_scale = move_toward(Engine.time_scale, slow_target, real_dt * (3.0 if slow_target < Engine.time_scale else 1.2))
 	var bt := (1.0 - Engine.time_scale) / (1.0 - SLOW_MIN)
 	reverb_mix = lerpf(reverb_mix, 0.04 + 0.2 * f + 0.22 * bt, minf(1.0, real_dt * 4.0))
@@ -711,6 +772,7 @@ func _start_shot() -> void:
 					enemies[-1].held_rat.visible = b.substr(9) == "windup"
 					var mm = enemies[-1]   # lowered to eye height, to look it in the face
 					mm.hang = Enemy.MM_CANOPY - 0.9
+					mm.hang_to = mm.hang
 					mm.global_position = mm.anchor + Vector3(0, -mm.hang, 0)
 					mm.rotation.y = shot_yaw + PI   # facing you
 			var l := OmniLight3D.new()
@@ -780,11 +842,11 @@ func _start_shot() -> void:
 	if "--pausemenu" in args:   # pause, flip invert, rebind jump to K, check it took
 		var tr := get_tree()
 		tr.create_timer(0.5).timeout.connect(_pause.bind(true))
-		tr.create_timer(0.8).timeout.connect(_pause_click.bind("invert"))
-		tr.create_timer(1.0).timeout.connect(_pause_click.bind("jump"))
+		tr.create_timer(0.8).timeout.connect(menu.choose.bind("invert"))
+		tr.create_timer(1.0).timeout.connect(menu.choose.bind("jump"))
 		tr.create_timer(1.2).timeout.connect(_sim_key.bind(KEY_K, true))
 		tr.create_timer(1.25).timeout.connect(_sim_key.bind(KEY_K, false))
-		tr.create_timer(1.4).timeout.connect(_pause_click.bind("melee"))
+		tr.create_timer(1.4).timeout.connect(menu.choose.bind("melee"))
 		tr.create_timer(1.6).timeout.connect(func() -> void:
 			print("[%s] invert mouse on" % ("Pass" if G.invert_y else "Fail"))
 			print("[%s] jump is K: %s" % ["Pass" if G.binds["jump"]["keys"] == [KEY_K] and G.binds["jump"]["buttons"].is_empty() else "Fail", G.bind_name("jump")])
@@ -856,7 +918,7 @@ func _floor_count() -> void:
 				run = 0 if level._sign_in_view(level.plan.path[c]) else run + 1
 				blind += 1 if run > 0 else 0
 				longest = maxi(longest, run)
-			heals += world.get_children().filter(func(c): return c is Pickup and c.kind != "ammo").size()
+			heals += world.get_children().filter(func(c): return c is Pickup).size()
 			foes += enemies.size()
 			await get_tree().process_frame
 		print("[Info] floor %d %s: %.1f signs, %d pairs under %.0f m (nearest %.1f), route with none in view %.1f%% (longest %d m) | healing lying about %.1f, enemies %.1f" % [
@@ -954,18 +1016,120 @@ func _film() -> void:
 	player.pitch = film_pitch
 
 
+## --menutest (with --title): goes through every screen with fake keys and clicks, and saves a picture of each
+var mt_step := 0
+
+func _menu_test() -> void:
+	if shot_frames % 50 != 0:
+		return
+	mt_step += 1
+	var ok := func(b: bool, what: String) -> void: print("[%s] %s" % ["Pass" if b else "Fail", what])
+	var snap := func(n: String) -> void:
+		RenderingServer.force_draw(false)   # minimized windows don't always draw by themselves
+		get_viewport().get_texture().get_image().save_png(shot_path.replace(".png", "_%s.png" % n))
+	var key := func(k: int) -> void:
+		var e := _key_ev(k)
+		e.pressed = true
+		_unhandled_input(e)
+	var click := func(id: String) -> void:
+		for h in menu.hits:
+			if menu.rows()[h[1]][0] == id:
+				var at: Vector2 = menu.bars[id].get_center() if menu.bars.has(id) else (h[0] as Rect2).get_center()
+				for down in [true, false]:
+					var e := InputEventMouseButton.new()
+					e.button_index = MOUSE_BUTTON_LEFT
+					e.pressed = down
+					e.position = at
+					_unhandled_input(e)
+				return
+	match mt_step:
+		2:
+			snap.call("title")
+			key.call(KEY_J)
+			ok.call(G.state == "title" and menu.starting < 0.0, "a stray key doesn't start a run")
+			click.call("settings")
+		3:
+			ok.call(menu.screen() == "settings", "settings opens")
+			click.call("vol_all")
+			ok.call(absf(G.tuned["vol_all"] - 0.5) < 0.02 and AudioServer.get_bus_volume_db(0) < -5.0, "clicking the middle of volume halves it")
+			click.call("mouse_speed")
+			ok.call(absf(G.tuned["mouse_speed"] - 1.6) < 0.05, "mouse speed slider: %.2f" % G.tuned["mouse_speed"])
+			click.call("fov")
+			click.call("invert")
+			ok.call(G.invert_y, "invert mouse")
+		4:
+			snap.call("settings")
+			ok.call(absf(player.cam.fov - 85.0) < 8.0, "field of view reaches the camera: %.0f" % player.cam.fov)
+			key.call(KEY_ESCAPE)
+			ok.call(menu.screen() == "title", "esc goes back to the title")
+			click.call("start")
+		5:
+			ok.call(G.state == "play" and menu.screen() == "" and not menu.visible, "wake up starts a run")
+			key.call(KEY_ESCAPE)
+			ok.call(G.state == "paused" and get_tree().paused, "esc pauses")
+			key.call(KEY_DOWN)
+			ok.call(menu.sel == 1, "arrow keys move")
+		6:
+			snap.call("pause")
+			click.call("controls")
+		7:
+			click.call("jump")
+			key.call(KEY_K)
+			ok.call(G.bind_name("jump") == "K", "rebinding jump: " + G.bind_name("jump"))
+			click.call("reset")
+			ok.call(G.bind_name("jump") == "SPACE" and G.invert_y, "reset puts keys back and leaves invert alone")
+			click.call("huff")
+		8:
+			snap.call("controls")
+			key.call(KEY_ESCAPE)
+			ok.call(rebinding == "" and menu.screen() == "controls", "esc cancels a rebind and stays")
+			key.call(KEY_ESCAPE)
+			ok.call(menu.screen() == "pause", "esc goes back to pause")
+		9:
+			G.kills = 7
+			click.call("restart")
+			ok.call(G.state == "paused" and menu.sure == "restart", "start over asks first")
+			click.call("restart")
+		10:
+			ok.call(G.state == "play" and G.kills == 0 and not get_tree().paused, "start over starts a new run")
+			G.kills = 23
+			player.take_damage(9999.0)
+			ok.call(G.state == "dead", "dead")
+		12:
+			snap.call("dead")
+			key.call(KEY_ESCAPE)
+			ok.call(G.state == "title" and not player.dead, "esc on the death screen goes to the main menu")
+			G.state = "dead"
+			dead_t = 0.5
+			key.call(KEY_J)
+			ok.call(G.state == "dead", "no waking up in the first second")
+			dead_t = 2.0
+			key.call(KEY_J)
+			ok.call(G.state == "play" and not player.dead, "then any key or click wakes you up")
+			get_tree().quit()
+
+
 func _shot_tick() -> void:
 	shot_frames += 1
+	if "--menutest" in OS.get_cmdline_user_args():
+		_menu_test()
+		return
 	if G.state == "title":
 		if shot_frames == 150:
+			RenderingServer.force_draw(false)
 			get_viewport().get_texture().get_image().save_png(shot_path)
 			print("[Pass] saved title screenshot")
 			get_tree().quit()
 		return
 	if shot_frames == 5 and "--seatcheck" in OS.get_cmdline_user_args():
 		_seat_check()
+	if shot_frames == 10 and "--jumpcheck" in OS.get_cmdline_user_args():
+		_jump_check()
 	if "--nexttest" in OS.get_cmdline_user_args():
 		_next_test()
+		return
+	if "--wallcheck" in OS.get_cmdline_user_args() and shot_frames >= 5:
+		_wall_check()
 		return
 	if "--cornercheck" in OS.get_cmdline_user_args() and shot_frames >= 5:
 		_corner_check()
@@ -973,8 +1137,16 @@ func _shot_tick() -> void:
 	if not "--late" in " ".join(OS.get_cmdline_user_args()):
 		G.fumes = shot_fumes
 		G.trip = shot_trip
-	if shot_handoff and shot_frames == shot_end - 10:
-		print("[Info] rat handed over gun: ", player.has_gun, "  chamber: ", player.chamber, "  hp: ", player.hp, "  state: ", G.state)
+	if shot_handoff:   # walk up to the table and take it
+		player.bot_wish = Vector3(0, 0, -1) if shot_frames < 75 else Vector3.ZERO
+		G.held_override = {"interact": shot_frames in [10, 11, 12, 130, 131, 132]}
+		if shot_frames == 20:
+			print("[%s] can't take it from across the room, no rat: %d npcs" % ["Pass" if not player.has_gun and npcs.is_empty() and player.prompt == "" else "Fail", npcs.size()])
+		elif shot_frames == 120:
+			print("[%s] at the table: \"%s\", stopped %.2f m short of the middle" % ["Pass" if "pick up" in player.prompt and level.gun_prop.visible and not player.has_gun else "Fail", player.prompt, player.global_position.z + 1.2])
+			get_viewport().get_texture().get_image().save_png(shot_path.replace(".png", "_table.png"))
+		elif shot_frames == 150:
+			print("[%s] picked it up: chamber %d, gone from the table: %s" % ["Pass" if player.has_gun and player.chamber == 6 and not level.gun_prop.visible else "Fail", player.chamber, not level.gun_prop.visible])
 	if shot_reload:
 		# fire 3, pocket 3 spares, open, load two, leave it open with one round in hand
 		player.hurt_flash = 0.0
@@ -1002,6 +1174,12 @@ func _shot_tick() -> void:
 			get_tree().quit()
 	if hit_kind != "":
 		_hit_count()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bosslook=") and boss != null:
+			_boss_look(a.substr(11).split(","))
+	if "--bossrun" in OS.get_cmdline_user_args() and boss != null:
+		_boss_run()
+		return
 	if "--bosstest" in OS.get_cmdline_user_args() and boss != null:
 		_boss_test()
 		return
@@ -1015,6 +1193,8 @@ func _shot_tick() -> void:
 		return
 	if "--trapwalk" in OS.get_cmdline_user_args() and shot_frames in [30, 90, 150, 200]:
 		print("[Info] t=%.1fs hp %.0f, trapped %.1f s, pos %s" % [shot_frames / 60.0, player.hp, player.trapped, str(player.global_position.snapped(Vector3.ONE * 0.1))])
+		if "--verbose" in OS.get_cmdline_user_args():
+			print("    ", _hits(player))
 		if shot_frames == 200:
 			player.bot_wish = Vector3.ZERO
 	var cl := OS.get_cmdline_user_args()
@@ -1152,6 +1332,135 @@ func _hit_count() -> void:
 
 var boss_taken := 0.0
 var boss_states := {}
+
+var look_cam: Camera3D
+
+## Test: --bosslook=ANGLE,DISTANCE[,bare] stands the boss still under a lamp and looks at it. 0 is from the front. --high: as if high.
+func _boss_look(v: PackedStringArray) -> void:
+	player.hp = 100.0
+	hud.visible = false
+	player.visible = false
+	player.global_position = boss.arena + Vector3(0, 0, -9)
+	boss.global_position = boss.arena
+	boss.rotation.y = 0.0
+	boss.state = "hold"
+	if look_cam == null:
+		RenderingServer.global_shader_parameter_set("look_high", 1.0 if "--high" in OS.get_cmdline_user_args() else 0.0)
+		for q in level.pillars:
+			q.visible = false
+		look_cam = Camera3D.new()
+		look_cam.fov = 60.0
+		world.add_child(look_cam)
+		var an := deg_to_rad(v[0].to_float())
+		var dist := v[1].to_float()
+		look_cam.global_position = boss.arena + Vector3(sin(an) * dist, 2.2 if v.size() < 4 else v[3].to_float(), -cos(an) * dist)
+		look_cam.look_at(boss.arena + Vector3(0, 3.3, 0))
+		look_cam.current = true
+		var l := OmniLight3D.new()
+		l.light_energy = 6.0
+		l.omni_range = 25.0
+		world.add_child(l)
+		l.global_position = look_cam.global_position + Vector3(0, 3.5, 0)
+	if shot_frames == 60 or shot_frames == 160:   # from how much of the floor can you hit each spot? sideways is 90
+		for w in boss.weak:
+			if w.hp <= 0.0 or w.collision_layer == 0:
+				continue
+			var can := []
+			for k in 24:
+				var n := 0
+				for dist in [5.0, 6.5, 8.0]:
+					var eye: Vector3 = boss.arena + Vector3(sin(k * TAU / 24.0), 0, -cos(k * TAU / 24.0)) * dist + Vector3(0, 1.6, 0)
+					var q := PhysicsRayQueryParameters3D.create(eye, w.global_position, 4)
+					var h := player.get_world_3d().direct_space_state.intersect_ray(q)
+					n += 1 if not h.is_empty() and h["collider"] == w else 0
+				if n > 0:
+					can.append(k * 15)
+			print("[%s] %s: hittable from %d of 24 directions %s" % ["Pass" if can.size() >= 4 else "Fail", w.kind, can.size(), str(can)])
+	if v.size() > 2 and v[2] == "bare" and shot_frames == 80:
+		for w in boss.weak:
+			if boss.guns.has(w.kind):
+				w.take_damage(9999.0, Vector3.FORWARD)
+
+
+var br_hits := {}
+var br_gone := 0.0
+var br_still := 0
+var br_why := {}
+var br_last := Vector3.ZERO
+var br_out := 0
+var br_far := 0.0
+
+## Test: keep circling the boss, backing off when it's close, and break a piece off every 7 s until it's
+## dead, then walk to the door. It runs from bites and stomps 0.35 s after they start. What hits you, how much of the time does it stand still, does anything end
+## up in a wall?
+func _boss_run() -> void:
+	var p: Vector3 = player.global_position
+	if player.hp < 100.0:
+		br_hits[snappedf(100.0 - player.hp, 0.1)] = br_hits.get(snappedf(100.0 - player.hp, 0.1), 0) + 1
+		player.hp = 100.0
+	var mid: Vector3 = boss.arena
+	var half: float = level.arena_half
+	if shot_frames == 30:   # six spent bullets, all over
+		player.chamber = 0
+		player.pocket = 0
+		for k in 6:
+			spawn_bullet_pickup(mid + Vector3(-1 if k % 2 == 0 else 1, 0, (k / 2 - 1)) * (half - 2.2) + Vector3(0, 0.5, 0), Vector3.ZERO)
+	var away: Vector3 = (p - boss.global_position) * Vector3(1, 0, 1)
+	var rim := (mid - p) * Vector3(1, 0, 1)
+	var dir := away.normalized().rotated(Vector3.UP, PI * 0.5)
+	if away.length() < 7.0:
+		dir += away.normalized() * 0.8
+	dir += rim.normalized() * maxf(0.0, rim.length() - (half - 4.0)) * 0.6
+	for w in get_tree().get_nodes_in_group("shockwaves"):
+		var gap: float = Vector2(p.x - w.global_position.x, p.z - w.global_position.z).length() - w.r
+		if gap > 0.0 and gap < 2.6 and player.is_on_floor():
+			player.velocity.y = Player.JUMP
+	if boss.state == "charge" or (boss.state == "charge_wind" and boss.st > 0.35):   # sideways, not back
+		var across: Vector3 = boss.global_transform.basis.x
+		dir = across * (1.0 if boss.to_local(p).x >= 0.0 else -1.0)
+		var end2: Vector3 = p + dir * 2.0 - mid
+		if maxf(absf(end2.x), absf(end2.z)) > half - 0.7:
+			dir = -dir
+	if boss.state in ["bite_wind", "stomp_wind", "off_wind"] and boss.st > 0.35:   # you've seen it rear up: run for it
+		var best := -1.0
+		for k in 16:
+			var c := Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 16.0)
+			var end: Vector3 = p + c * 3.0 - mid
+			end = Vector3(clampf(end.x, 1.0 - half, half - 1.0), 0, clampf(end.z, 1.0 - half, half - 1.0)) + mid
+			if end.distance_to(boss.head.global_position * Vector3(1, 0, 1)) > best:
+				best = end.distance_to(boss.head.global_position * Vector3(1, 0, 1))
+				dir = c
+	if player.dead:
+		print("[Fail] it killed you at %.0f s (%s, you at %s, its middle at %s)" % [shot_frames / 60.0, boss.state, str((p - mid).snapped(Vector3.ONE * 0.1)), str((boss.global_position - mid).snapped(Vector3.ONE * 0.1))])
+		get_tree().quit()
+		return
+	if boss.dead:
+		dir = (level.exit_pos - p) * Vector3(1, 0, 1) if level.exit_pos.x < 999.0 else Vector3.ZERO
+	else:
+		br_gone = shot_frames / 60.0
+		br_far += away.length()
+		if boss.global_position.distance_to(br_last) < 0.01:
+			br_still += 1
+			br_why[boss.state] = br_why.get(boss.state, 0) + 1
+		br_last = boss.global_position
+		if shot_frames % 420 == 0:
+			var left: Array = boss.weak.filter(func(w): return w.hp > 0.0 and w.collision_layer != 0)
+			print("[Info] t=%.0fs breaking 1 of %d, boss %s at %s, %.1f m away" % [br_gone, left.size(), boss.state, str(boss.global_position.snapped(Vector3.ONE * 0.1)), away.length()])
+			left[0].take_damage(9999.0, Vector3.FORWARD)
+	for n in world.get_children():
+		if (n is Enemy or n is Pickup or n is BulletPickup) and maxf(absf(n.global_position.x - mid.x), absf(n.global_position.z - mid.z)) > half:
+			br_out += 1
+	player.bot_wish = dir.normalized()
+	if boss.dead and level.exit_pos.distance_to(p) < 1.6:
+		print("[Info] %.0f s moving: hits by size %s, %.1f m away on average, boss stood still %.0f%% (frames by state %s)" % [br_gone, str(br_hits), br_far / (br_gone * 60.0), 100.0 * br_still / (br_gone * 60.0), str(br_why)])
+		print("[%s] nothing in the walls (%d)" % ["Pass" if br_out == 0 else "Fail", br_out])
+		print("[%s] %d of 6 bullets came back" % ["Pass" if player.chamber + player.pocket == 6 else "Fail", player.chamber + player.pocket])
+		print("[Pass] dead, and reached the door")
+		get_tree().quit()
+	elif shot_frames > 60 * 90:
+		print("[Fail] never got out: boss %s, you %s, door %s" % [boss.state, str(p), str(level.exit_pos)])
+		get_tree().quit()
+
 
 ## Test: stand still in the cellar for 30 s. How much does the boss hurt you, and how?
 func _boss_test() -> void:
@@ -1407,6 +1716,63 @@ func _corner_check() -> void:
 			if not player.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
 				cc_clear = false
 	cc_t += 1
+
+
+## --wallcheck: go along every wall, both ways, leaning into it (30, 50 and 65 degrees off straight), from one
+## end to just past the other. Says where you stop and on what. --verbose lists every one. --peace with it.
+var wc_run := 0
+var wc_t := 0
+var wc_slow := 0
+var wc_last := Vector3.ZERO
+var wc_by := {}
+var wc_done := 0
+
+func _wall_check() -> void:
+	var walls: Array = level.plan.walls.filter(func(w): return w["len"] >= 2.0)
+	if wc_run >= walls.size() * 6:
+		print("[%s] floor %d %s walls: %d runs, what stopped you: %s" % ["Fail" if wc_by.has("trim") else "Pass", shot_floor, level.theme, wc_done, str(wc_by)])
+		get_tree().quit()
+		return
+	var w: Dictionary = walls[wc_run / 6]
+	var along: Vector3 = w["along"] * (1.0 if wc_run % 2 == 0 else -1.0)
+	var lean := deg_to_rad([30.0, 50.0, 65.0][(wc_run % 6) / 2])
+	var half: float = w["len"] * 0.5
+	if wc_t == 0:
+		player.global_position = w["mid"] - along * (half - 0.6) + w["n"] * 0.42 + Vector3(0, 0.05, 0)
+		player.velocity = Vector3.ZERO
+		player.trapped = 0.0
+		player.hp = 100.0
+		wc_slow = 0
+		player.bot_wish = along * cos(lean) - w["n"] * sin(lean)
+	var at: float = (player.global_position - w["mid"]).dot(along)
+	var moved: float = (player.global_position - wc_last).dot(along) * 60.0
+	if wc_t > 12:
+		wc_slow = wc_slow + 1 if moved < Player.WALK * cos(lean) * 0.25 else 0
+	wc_last = player.global_position
+	wc_t += 1
+	var corner := false   # the next wall of the room: that's meant to stop you
+	for k in player.get_slide_collision_count():
+		var c := player.get_slide_collision(k)
+		if c.get_normal().dot(along) < -0.95 and (c.get_collider() as CollisionObject3D).collision_layer == 1:
+			corner = corner or half - at < 0.6
+	if wc_slow > 20 or at > half + 0.3 or wc_t > 400:
+		wc_done += 1
+		if wc_slow > 20 and not corner:
+			var what := "wedged"   # in a gap behind something, mostly
+			for k in player.get_slide_collision_count():
+				var c := player.get_slide_collision(k)
+				if c.get_normal().y > 0.7 or absf(c.get_normal().dot(w["n"])) > 0.99:
+					continue
+				var o: Node = c.get_collider()
+				var root: Node = o.get_parent()
+				# it ought to stop you if it's a piece of furniture. not if it's barely off the wall
+				var sticks_out: float = (c.get_position() - w["mid"]).dot(w["n"])
+				what = "trim" if sticks_out < 0.2 else "furniture"
+			wc_by[what] = wc_by.get(what, 0) + 1
+			if "--verbose" in OS.get_cmdline_user_args():
+				print("  %s: lean %.0f, %.2f m from the end, at %s area %d, %s" % [what, rad_to_deg(lean), half - at, str(player.global_position.snapped(Vector3.ONE * 0.01)), w["area"], _hits(player)])
+		wc_run += 1
+		wc_t = 0
 
 
 ## --nexttest: take the stairs at 2 s, and time it: the switch itself, then the frames after.

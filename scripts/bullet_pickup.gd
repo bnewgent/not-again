@@ -65,8 +65,12 @@ func _physics_process(delta: float) -> void:
 	if t > 0.35 and d < 3.0 and not coming and G.level.area_of(global_position) == G.level.area_of(p.global_position):
 		coming = true
 		collision_mask = 0
+	if G.main.bullets_home and t > 0.35 and not coming:
+		coming = true
+		collision_mask = 0
+		sleeping = false
 	if coming or (t > 0.35 and d < 3.0):
-		linear_velocity = (target - global_position).normalized() * 12.0
+		linear_velocity = (target - global_position).normalized() * (22.0 if G.main.bullets_home else 12.0)
 	if t > 0.35 and d < 1.0:
 		p.collect_bullet()
 		queue_free()

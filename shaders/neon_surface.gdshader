@@ -4,6 +4,10 @@ render_mode world_vertex_coords;
 
 global uniform float fumes;
 global uniform float trip;
+global uniform float hue_fumes;   // fumes and trip for anything times TIME, see g.gd
+global uniform float hue_trip;
+global uniform float vis_hue;       // center of hue range (turns, 0..1)
+global uniform float vis_hue_range; // how wide the hue cycling is (radians); TAU = full spectrum
 
 uniform vec3 base_color : source_color = vec3(0.2);
 uniform vec3 line_color : source_color = vec3(1.0, 0.2, 0.9);
@@ -82,7 +86,18 @@ void fragment() {
 	vec3 blot_col = hue_shift(vec3(1.0, 0.1, 0.6), floor(vnoise(wpos * 0.3 + 7.0) * 6.0) * 1.05);
 	base = mix(base, blot_col * 0.5, blot * 0.5);
 
-	vec3 lc = hue_shift(line_color, h * (TIME * 0.8 + dot(wpos, vec3(0.07, 0.11, 0.05)) * 3.0) + trip * 2.0);
+	// hue cycling: full spectrum or restricted to a palette band
+	float raw_cycle = clamp(hue_fumes + hue_trip * 0.7, 0.0, 1.5) * (TIME * 0.8 + dot(wpos, vec3(0.07, 0.11, 0.05)) * 3.0) + trip * 2.0;
+	float hue_angle;
+	if (vis_hue_range < 5.0) {
+		// restricted: oscillate within a band centred on vis_hue
+		hue_angle = vis_hue * TAU + sin(raw_cycle) * vis_hue_range;
+	} else {
+		// full spectrum (default)
+		hue_angle = raw_cycle + vis_hue * TAU;
+	}
+	vec3 lc = hue_shift(line_color, hue_angle);
+
 	float strength = base_line + 3.5 * h * h + 0.8 * h;
 	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 + dot(wpos, vec3(0.3, 0.5, 0.2)) * (1.0 + h * 3.0));
 

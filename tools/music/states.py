@@ -1,6 +1,6 @@
 """Loudness of each music state, as scripts/music.gd mixes it (stem levels and its lowpass).
 
-Usage: python states.py [track ...]      default: every drive_s*.json in ../../music
+Usage: python states.py [track ...]      default: every track in ../../music
 Prints integrated LUFS per state and the jump from exploring to fighting. Keep that jump small:
 intensity should come from brightness and the drums, not from the whole track getting louder.
 """
@@ -44,5 +44,5 @@ def main(names):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:] or sorted(p.stem for p in list(MUSIC.glob("drive_s*.json")))
+    args = sys.argv[1:] or sorted(p.stem for p in list(MUSIC.glob("*.json")))
     main(args)

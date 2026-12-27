@@ -1,6 +1,6 @@
 class_name Sfx
 extends RefCounted
-## Procedurally generated sound effects. The only audio files are the spray can (sounds/) and the music (music/).
+## Procedurally generated sound effects. The only audio files are the spray can, the revolver's reload and the bear trap (sounds/) and the music (music/).
 
 const RATE := 22050
 
@@ -20,6 +20,22 @@ static func wav(s: PackedFloat32Array, rate: int = RATE, loop := false) -> Audio
 		w.loop_begin = 0
 		w.loop_end = s.size()
 	return w
+
+
+static func _file(path: String) -> AudioStream:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return AudioStreamOggVorbis.load_from_file(ProjectSettings.globalize_path(path))   # not imported yet
+
+
+## A generated sound and sounds/NAME.ogg, together.
+static func _both(made: AudioStream, file: String) -> AudioStream:
+	var s := AudioStreamSynchronized.new()
+	s.stream_count = 2
+	s.set_sync_stream(0, made)
+	s.set_sync_stream(1, _file("res://sounds/%s.ogg" % file))
+	s.set_sync_stream_volume(1, -3.0)
+	return s
 
 
 static func buf(dur: float) -> PackedFloat32Array:
@@ -70,18 +86,20 @@ static func build_all() -> Dictionary:
 	d["shot"] = wav(_shot(r))
 	d["click"] = wav(add_noise(tone(0.05, 2200, 1800, 0, 120, 0.4), r, 0.5, 250, 0.9))
 	d["reload"] = wav(concat([add_noise(tone(0.06, 1800, 1500, 1, 80, 0.2), r, 0.4, 120, 0.9), buf(0.1), add_noise(tone(0.08, 900, 700, 1, 60, 0.25), r, 0.5, 90, 0.8)]))
+	# the revolver's reload: a generated one and a recorded one (tools/sounds/reload_cuts.py) at the same time.
 	# cylinder swing-out: latch click then a dry ratchet
-	d["cyl_open"] = wav(concat([add_noise(tone(0.04, 1900, 1600, 1, 90, 0.25), r, 0.5, 120, 0.9), buf(0.03),
+	d["cyl_open"] = _both(wav(concat([add_noise(tone(0.04, 1900, 1600, 1, 90, 0.25), r, 0.5, 120, 0.9), buf(0.03),
 		add_noise(tone(0.03, 1200, 1100, 1, 120, 0.12), r, 0.3, 150, 0.9), buf(0.02),
-		add_noise(tone(0.03, 1150, 1050, 1, 120, 0.1), r, 0.25, 150, 0.9)]))
-	# flick it shut: snap plus a spinning tick-tick-tick
-	d["cyl_close"] = wav(concat([add_noise(tone(0.07, 700, 400, 1, 60, 0.4), r, 0.6, 70, 0.7),
+		add_noise(tone(0.03, 1150, 1050, 1, 120, 0.1), r, 0.25, 150, 0.9)])), "cyl_open")
+	# flick it shut: snap plus a spinning tick-tick-tick. it waits for the recorded snap
+	d["cyl_close"] = _both(wav(concat([buf(0.135), add_noise(tone(0.07, 700, 400, 1, 60, 0.4), r, 0.6, 70, 0.7),
 		add_noise(tone(0.02, 2400, 2300, 0, 150, 0.08), r, 0.15, 200, 0.95), buf(0.03),
 		add_noise(tone(0.02, 2400, 2300, 0, 150, 0.06), r, 0.1, 200, 0.95), buf(0.045),
-		add_noise(tone(0.02, 2400, 2300, 0, 150, 0.04), r, 0.08, 200, 0.95)]))
+		add_noise(tone(0.02, 2400, 2300, 0, 150, 0.04), r, 0.08, 200, 0.95)])), "cyl_close")
 	# a round sliding into a chamber: brass clink + seat
-	d["load"] = wav(concat([add_noise(tone(0.05, 3200, 2900, 0, 50, 0.22), r, 0.15, 90, 0.95), buf(0.02),
-		add_noise(tone(0.05, 420, 300, 0, 60, 0.3), r, 0.3, 80, 0.5)]))
+	d["load"] = _both(wav(concat([add_noise(tone(0.05, 3200, 2900, 0, 50, 0.22), r, 0.15, 90, 0.95), buf(0.02),
+		add_noise(tone(0.05, 420, 300, 0, 60, 0.3), r, 0.3, 80, 0.5)])), "load")
+	d["trap"] = _file("res://sounds/trap.ogg")   # a bear trap snapping shut (tools/sounds/trap_cut.py)
 	d["huff"] = wav(_huff(r))   # the breath. the can itself is sounds/spray.ogg
 	d["shake"] = wav(_shake(r))
 	d["hit"] = wav(tone(0.13, 520, 240, 1, 18, 0.3))
@@ -103,6 +121,9 @@ static func build_all() -> Dictionary:
 	d["bat_chirp"] = wav(_bat_chirp(3, 0.028, 5200.0, 3600.0))
 	d["bat_shriek"] = wav(_bat_chirp(6, 0.05, 3300.0, 4700.0))
 	d["screech"] = wav(_screech())
+	d["trumpet"] = wav(_trumpet())
+	d["boom"] = wav(add_noise(tone(0.7, 95, 28, 0, 5, 0.9), r, 1.6, 6, 0.18))
+	d["gat"] = wav(add_noise(tone(0.07, 260, 90, 1, 45, 0.25), r, 0.6, 55, 0.6))
 	d["stomp"] = wav(tone(0.22, 85, 38, 0, 16, 0.8))
 	d["chomp"] = wav(concat([tone(0.05, 900, 300, 2, 40, 0.5), tone(0.2, 130, 50, 1, 18, 0.6)]))
 	d["splat"] = wav(_splat())
@@ -297,6 +318,28 @@ static func _portal() -> PackedFloat32Array:
 		for k in range(1, 5):
 			x += sin(ph * TAU * k + sin(t * 9.0 * k)) / k
 		s[i] = x * sin(PI * t / dur) * 0.3
+	return s
+
+
+## An elephant, with something wrong in its throat.
+static func _trumpet() -> PackedFloat32Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 44
+	var dur := 1.25
+	var s := buf(dur)
+	var ph := 0.0
+	var ph2 := 0.0
+	var lp := 0.0
+	for i in s.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.25
+		var f := 270.0 + 260.0 * sin(PI * pow(k, 0.6)) + 14.0 * sin(t * 47.0) + lp * 60.0
+		ph += f / RATE
+		ph2 += f * 0.253 / RATE   # a rattle two octaves down
+		var x := fmod(ph, 1.0) * 2.0 - 1.0
+		var y := 1.0 if fmod(ph2, 1.0) < 0.35 else -0.4
+		s[i] = tanh((x * 0.9 + sin(ph * TAU * 2.0) * 0.4 + y * 0.45 + lp * 1.1) * 1.8) * pow(maxf(0.0, sin(PI * pow(k, 0.5))), 0.7) * 0.5
 	return s
 
 

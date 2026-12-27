@@ -10,6 +10,7 @@ var head: Node3D
 var cam: Camera3D
 var vm: Node3D
 var gun: Node3D
+var skin_mat: Material
 var drum: Node3D
 var drum_rounds: Array = []
 var can_node: Node3D
@@ -101,7 +102,7 @@ func _ready() -> void:
 	head.position.y = 1.6
 	add_child(head)
 	cam = Camera3D.new()
-	cam.fov = 82.0
+	cam.fov = G.tuned["fov"]
 	cam.near = 0.03
 	cam.far = 3000.0
 	head.add_child(cam)
@@ -140,8 +141,8 @@ func place(pos: Vector3, yaw_v := 0.0) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and G.state == "play":
 		var rel: Vector2 = event.relative
-		yaw -= rel.x * sens
-		pitch = clampf(pitch + rel.y * sens * (1.0 if G.invert_y else -1.0), -1.5, 1.5)
+		yaw -= rel.x * sens * G.tuned["mouse_speed"]
+		pitch = clampf(pitch + rel.y * sens * G.tuned["mouse_speed"] * (1.0 if G.invert_y else -1.0), -1.5, 1.5)
 		mouse_delta += rel
 
 
@@ -337,10 +338,15 @@ func _update_interact(blocked: bool) -> void:
 		var d := Vector2(global_position.x - lv.exit_pos.x, global_position.z - lv.exit_pos.z).length()
 		if d < 2.6:
 			at_exit = true
-			prompt = "[E] go deeper"
+			prompt = "[%s] go deeper" % G.bind_name("interact")
+	var at_gun: bool = not has_gun and lv != null and lv.gun_in_reach(global_position)
+	if at_gun:
+		prompt = "[%s] pick up the gun" % G.bind_name("interact")
 	if blocked:
 		return
-	if pressed_now("interact") and at_exit:
+	if pressed_now("interact") and at_gun:
+		G.main.take_gun()
+	elif pressed_now("interact") and at_exit:
 		G.main.next_floor()
 
 
@@ -481,10 +487,6 @@ func collect(kind: String) -> void:
 			G.fumes = minf(1.0, G.fumes + 0.08)
 			G.play("gulp")
 			G.main.hud.flash_msg("ate a floor mushroom. +25 hp. oh no.")
-		"ammo":
-			pocket += 1
-			G.play("pickup")
-			G.main.hud.flash_msg("a single heavy bullet. someone dropped it a long time ago.")
 
 
 # ---------------------------------------------------------------- view
@@ -496,7 +498,7 @@ func _process(delta: float) -> void:
 	var f := G.fumes
 	var tr := G.trip
 	head.rotation.z = sin(tt * 0.9) * 0.08 * f + sin(tt * 0.37) * 0.12 * tr
-	var fov_t := 82.0 + sin(tt * 1.3) * 6.0 * f + tr * 8.0 * sin(tt * 0.5) - (6.0 if huffing else 0.0)
+	var fov_t: float = G.tuned["fov"] + sin(tt * 1.3) * 6.0 * f + tr * 8.0 * sin(tt * 0.5) - (6.0 if huffing else 0.0)
 	cam.fov = lerpf(cam.fov, fov_t, minf(1.0, delta * 6.0))
 	_animate_viewmodel(delta)
 
@@ -557,7 +559,7 @@ func _animate_viewmodel(delta: float) -> void:
 		crot = Vector3(0.9, 0.2, 0.3)
 	can_node.position = can_node.position.lerp(ct, minf(1.0, delta * 10.0))
 	can_node.rotation = can_node.rotation.lerp(crot, minf(1.0, delta * 10.0))
-	can_band.emission = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002 * (1.0 + G.fumes * 4.0), 1.0), 0.9, 1.0)
+	can_band.emission = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0002 * (1.0 + G.hue_fumes * 4.0), 1.0), 0.9, 1.0)
 	can_band.emission_energy_multiplier = G.fumes * 2.0
 
 	bat.visible = bat_t >= 0.0
@@ -656,6 +658,7 @@ func _build_viewmodel() -> void:
 	var skin := _smat(Color(0.8, 0.6, 0.48), 0.0, 0.8)
 	var shirt := _smat(Color(0.55, 0.47, 0.36), 0.0, 0.95)
 
+	skin_mat = skin
 	_build_revolver(metal, dark, wood, brass, skin, shirt)
 
 	# spray can + rag in the left hand
@@ -684,6 +687,21 @@ func _build_viewmodel() -> void:
 		_vpart(bat, _cylm(0.004, 0.004, 0.12, 4), nail, Vector3(cos(a) * 0.04, 0.6 + i * 0.03, sin(a) * 0.04), Vector3(0, -a, PI * 0.5))
 	_vpart(bat, _boxm(Vector3(0.08, 0.09, 0.09)), skin, Vector3(0, 0.03, 0))
 	bat.visible = false
+
+
+## The revolver on its own, without your hand round it, to leave lying about.
+func gun_copy() -> Node3D:
+	var g: Node3D = gun.duplicate()
+	for n in g.find_children("*", "", true, false):
+		if n is Light3D or n is MeshInstance3D and (n.material_override == skin_mat or n.material_override == flash_mesh.material_override):
+			n.get_parent().remove_child(n)
+			n.free()
+		elif n is VisualInstance3D:
+			n.layers = 1
+			n.visible = true
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	g.visible = true
+	return g
 
 
 ## A six-shot revolver with a swing-out cylinder. Gun space: muzzle toward -Z, sights up +Y.

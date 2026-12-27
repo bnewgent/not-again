@@ -389,6 +389,8 @@ func take_damage(d: float, dir: Vector3) -> void:
 	if dying or st == "away":
 		return
 	tally["shot"] += 1
+	if st == "leap":
+		d = maxf(d, hp + 1.0)   # caught in the air, one shot does it
 	super(d, dir)
 	if dying:
 		return

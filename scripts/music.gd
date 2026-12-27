@@ -182,7 +182,7 @@ func _process(delta: float) -> void:
 			next_track = ""
 	else:
 		fade = move_toward(fade, 1.0, real_dt / 1.5)
-	player.volume_db = -80.0 if muted else BASE_DB + linear_to_db(maxf(fade, 0.0001))
+	player.volume_db = -80.0 if muted else BASE_DB + linear_to_db(maxf(fade * G.tuned["vol_music"], 0.0001))
 	if G.state == "play":
 		fight_t = FIGHT_HOLD if _awake_enemy_near() else maxf(0.0, fight_t - real_dt)
 	var want: Dictionary = MIX[state()]

@@ -114,8 +114,7 @@ func snap() -> void:
 		return
 	shut = true
 	collision_layer = 0
-	G.play("chomp", global_position, 4.0, 1.4)
-	G.play("stomp", global_position, 0.0, 2.2)
+	G.play("trap", global_position, 4.0, randf_range(0.96, 1.04))
 	G.main.spawn_burst(global_position + Vector3(0, 0.15, 0), Color(1.0, 0.8, 0.4), 6, 2.5)
 
 

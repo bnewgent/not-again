@@ -3,7 +3,8 @@ class_name Level
 ## Builds a floor from its plan (layout.gd) and dresses it per theme. The cellar is the boss arena.
 const BEAR_TRAP := preload("res://scripts/bear_trap.gd")
 
-const S := 16.0      # boss arena is 3 x 3 of these
+var arena_half := 10.0  # the boss room, from the middle to each wall
+var arena_mid := Vector3(0, 0, -4.5)
 const T := 0.5       # wall thickness
 const LAYOUT := preload("res://scripts/layout.gd")
 const SCREEN := preload("res://shaders/screen.gdshader")
@@ -11,9 +12,11 @@ const SWIRL := preload("res://shaders/swirl.gdshader")
 const WATER := preload("res://shaders/water.gdshader")
 const FUNGUS := preload("res://shaders/fungus.gdshader")
 const BOSS := preload("res://scripts/boss.gd")
+const ELEPHANT := preload("res://scripts/elephant.gd")
 
 var theme := "basement"
-var H := 15.0        # boss arena height
+var pillars: Array = []   # what the elephant hasn't knocked over yet
+var H := 9.0         # boss arena height
 var floor_num := 1
 var plan
 var parts: Array = []     # one node per area, so the ones you can't see can be hidden
@@ -45,7 +48,7 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 	plan = LAYOUT.new()
 	if not plan.generate(rng, theme, floor_num):
 		push_error("no floor plan for seed %d" % seed_v)
-	_reserve(0, Rect2(-2.0, -6.8, 4.0, 11.8))   # you and the rat
+	_reserve(0, Rect2(-2.0, -6.8, 4.0, 11.8))   # you, and the table with the gun on it
 	if theme in OPEN_SKY:
 		_moon()
 	_build_geometry()
@@ -73,6 +76,9 @@ func build(p_floor: int, p_theme: String, seed_v: int) -> void:
 				_decor_jungle(i)
 		if i > 0 and not plan.is_link(i) and floor_num > 1 and rng.randf() < 0.25:
 			_intrusion(i)
+	if floor_num == 1:
+		here = parts[0]
+		_gun_table()
 	var d: Vector2i = plan.areas[last]["in"]
 	_make_exit_door(door, atan2(-d.x, -d.y))   # facing you as you come in
 	_find_open()
@@ -97,6 +103,8 @@ func _process(delta: float) -> void:
 	t += delta
 	if not parts.is_empty():
 		_hide_far()
+	if gun_prop != null:
+		gun_prop.visible = not G.player.has_gun
 	var hi := clampf(G.fumes + G.trip * 0.7, 0.0, 1.0)
 	for h in high_lights:
 		h[0].light_energy = h[1] * hi
@@ -131,96 +139,336 @@ func _fungus(real: Color, neon: Color, gills := 0.0, spots := 1.0) -> ShaderMate
 	return mat
 
 
-## One big open cave, 3 x 3 cells with no walls between them. Flat floor.
+## One cramped cave with the boss in it, arena_half each way from the middle. Flat floor, nowhere to hide.
 func _build_cellar() -> void:
 	exit_pos = Vector3(9999, 0, 9999)   # no way out until it's dead
-	var mid := Vector3(0, 0, -S)
-	for x in [-S, 0.0, S]:
-		for z in [0.0, -S, -S * 2.0]:
-			_box(Vector3(S, T, S), Vector3(x, -T * 0.5, z), m["floor"])
-			_box(Vector3(S, T, S), Vector3(x, H + T * 0.5, z), m["ceil"])
-	for d in LAYOUT.DIRS:
-		for k in [-S, 0.0, S]:
-			var size := Vector3(T, H, S + T) if d.x != 0 else Vector3(S + T, H, T)
-			_box(size, mid + Vector3(d.x, 0, d.y) * S * 1.5 + Vector3(absi(d.y), 0, absi(d.x)) * k + Vector3(0, H * 0.5, 0), m["wall"])
-	# rough rock over the flat walls
+	var elephant: bool = G.main.boss_pick == "elephant"
+	if elephant:   # needs room to run
+		arena_half = 14.0
+		arena_mid = Vector3(0, 0, -8.5)
+		H = 11.0
+	else:
+		arena_half = 11.5
+		arena_mid = Vector3(0, 0, -4.5)
+		H = 10.5
+	var big := arena_half / 10.0
+	var mid := arena_mid
+	var w := arena_half * 2.0 + T
+	_box(Vector3(w, T, w), mid + Vector3(0, -T * 0.5, 0), m["floor"])
+	_box(Vector3(w, T, w), mid + Vector3(0, H + T * 0.5, 0), m["ceil"])
 	for d in LAYOUT.DIRS:
 		var out := Vector3(d.x, 0, d.y)
 		var along := Vector3(d.y, 0, -d.x)
-		var a := -S * 1.5 + 1.0
-		while a < S * 1.5:
-			var wd := rng.randf_range(2.5, 4.5)
+		var size := Vector3(T, H, w) if d.x != 0 else Vector3(w, H, T)
+		_box(size, mid + out * (arena_half + T * 0.5) + Vector3(0, H * 0.5, 0), m["wall"])
+		# rough rock over the flat wall
+		var a := -arena_half + 0.5
+		while a < arena_half:
+			var wd := rng.randf_range(2.0, 3.5)
 			var hgt := rng.randf_range(4.0, H)
-			var dep := rng.randf_range(0.8, 2.6)
-			var b := _box(Vector3(wd + 0.8, hgt, dep * 2.0), mid + out * S * 1.5 + along * a + Vector3(0, hgt * 0.5 - 0.2, 0), m["wall"])
-			b.rotation.y = atan2(out.x, out.z) + rng.randf_range(-0.12, 0.12)
+			var dep := rng.randf_range(0.35, 0.9)
+			if not elephant and d == Vector2i(0, -1) and absf(a) < 5.5:
+				a += wd * 0.85   # the cave mouth
+				continue
+			var b := _box(Vector3(wd + 0.8, hgt, dep * 2.0), mid + out * arena_half + along * a + Vector3(0, hgt * 0.5 - 0.2, 0), m["wall"])
+			b.rotation.y = atan2(out.x, out.z) + rng.randf_range(-0.08, 0.08)
 			a += wd * 0.85
-	for i in 34:
-		var sh := rng.randf_range(1.5, 6.0)
-		_cyl(rng.randf_range(0.3, 1.1), 0.02, sh, mid + Vector3(rng.randf_range(-22, 22), H - sh * 0.5, rng.randf_range(-22, 22)), m["wall"], false, null, 7)
-	for i in 26:
-		var rl := rng.randf_range(2.0, 7.0)
-		var rt := _cyl(0.09, 0.02, rl, mid + Vector3(rng.randf_range(-21, 21), H - rl * 0.5, rng.randf_range(-21, 21)), m["wood"], false, null, 5)
+	# you want to see it coming
+	var front := OmniLight3D.new()
+	front.light_color = Color(1.0, 0.8, 0.55)
+	front.light_energy = 9.0
+	front.omni_range = 25.0
+	front.position = mid + Vector3(1.5, H - 1.5, arena_half * 0.68)
+	add_child(front)
+	_sphere(0.16, 0.32, front.position, G.emat(Color(1.0, 0.8, 0.5), 6.0))
+	_cyl(0.015, 0.015, 1.5, front.position + Vector3(0, 0.75, 0), m["metal"])
+	var r := arena_half - 1.0
+	for i in 16:
+		var sh := rng.randf_range(0.8, 2.2)
+		_cyl(rng.randf_range(0.25, 0.7), 0.02, sh, mid + Vector3(rng.randf_range(-r, r), H - sh * 0.5, rng.randf_range(-r, r)), m["wall"], false, null, 7)
+	for i in 12:
+		var rl := rng.randf_range(1.0, 2.6)
+		var rt := _cyl(0.07, 0.02, rl, mid + Vector3(rng.randf_range(-r, r), H - rl * 0.5, rng.randf_range(-r, r)), m["wood"], false, null, 5)
 		rt.rotation = Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
-	# the paint river
-	var rz := 2.0
-	while rz > -38.0:
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(rng.randf_range(3.5, 5.5), 6.0)
-		pm.subdivide_width = 4
-		pm.subdivide_depth = 4
-		_mi(pm, Vector3(sin(rz * 0.16) * 4.0, 0.012 + fmod(absf(rz), 3.0) * 0.004, rz), m["river"]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rz -= 3.7
-	# mushrooms as tall as trees, around the edge: the trunks are your cover
-	var neons := [Color(0.5, 0.08, 1.0), Color(0.08, 0.7, 1.0), Color(0.95, 0.12, 0.8), Color(0.35, 0.15, 1.0)]
-	var n := 12
-	for i in range(1, n - 1):   # none right where you walk in
-		var an := (i + 0.5) * TAU / n + rng.randf_range(-0.12, 0.12)
-		var p := mid + Vector3(sin(an), 0, cos(an)) * rng.randf_range(15.5, 19.5)
-		var neon: Color = neons[i % neons.size()]
-		_giant(p, rng.randf_range(0.75, 1.25), neon)
-		for k in 5:
-			_shroom_model(p + Vector3(rng.randf_range(-2.5, 2.5), 0, rng.randf_range(-2.5, 2.5)), rng.randf_range(0.8, 2.6))
-		if i % 2 == 0:
-			var gl := OmniLight3D.new()
-			gl.light_color = neon
-			gl.light_energy = 0.0
-			gl.omni_range = 15.0
-			gl.position = p + Vector3(0, 3.5, 0) + (mid - p).normalized() * 2.5
-			add_child(gl)
-			high_lights.append([gl, 3.5])
+	if elephant:
+		# the paint river
+		var rz := arena_half - 2.0
+		while rz > -arena_half:
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(rng.randf_range(2.5, 3.8), 5.0)
+			pm.subdivide_width = 4
+			pm.subdivide_depth = 4
+			_mi(pm, mid + Vector3(sin(rz * 0.3) * 2.5, 0.012 + fmod(absf(rz), 3.0) * 0.004, rz), m["river"]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rz -= 3.1
+		_ruins(mid)
+	else:
+		_grove(mid)
 	# somebody ran work lights down here once
-	for q in [Vector3(0, 0, 14), Vector3(-9, 0, 3), Vector3(9, 0, -3), Vector3(0, 0, -13)]:
+	for q in [Vector3(-5.5, 0, 5.5) * big, Vector3(5.5, 0, -5.5) * big]:
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.8, 0.55)
-		l.light_energy = 9.0
-		l.omni_range = 27.0
-		l.position = mid + q + Vector3(0, 8.0, 0)
-		l.shadow_enabled = q.x != 0.0
+		l.light_energy = 7.0 * big * big
+		l.omni_range = 20.0 * big
+		l.position = mid + q + Vector3(0, H - 1.5, 0)
+		l.shadow_enabled = true
 		add_child(l)
 		_sphere(0.16, 0.32, l.position, G.emat(Color(1.0, 0.8, 0.5), 6.0))
-		_cyl(0.015, 0.015, H - 8.0, l.position + Vector3(0, (H - 8.0) * 0.5, 0), m["metal"])
-	# the one shelf still standing
-	var shelf := Node3D.new()
-	shelf.position = Vector3(-6.0, 0, 3.5)
-	shelf.rotation.y = 0.5
-	add_child(shelf)
-	for sx in [-1.2, 1.2]:
-		_box(Vector3(0.1, 2.2, 0.6), Vector3(sx, 1.1, 0), m["wood"], false, shelf)
-	for y in [0.35, 1.1, 1.85]:
-		_box(Vector3(2.4, 0.07, 0.6), Vector3(0, y, 0), m["wood"], false, shelf)
-		for k in rng.randi_range(2, 5):
-			_cyl(0.08, 0.08, 0.26, Vector3(rng.randf_range(-1.0, 1.0), y + 0.17, rng.randf_range(-0.15, 0.15)), _paint_mat(), false, shelf, 10)
-	_fit(shelf)
-	for q in [Vector3(4.0, 0, 2.5), Vector3(-12, 0, -16), Vector3(12, 0, -16)]:
-		G.main.spawn_pickup("paint", q)
-	G.main.spawn_pickup("shroom", Vector3(-11, 0, -28))
-	G.main.spawn_pickup("shroom", Vector3(11, 0, -5))
-	var boss := BOSS.new()
+		_cyl(0.015, 0.015, 1.5, l.position + Vector3(0, 0.75, 0), m["metal"])
+	for q in [Vector3(6.5, 0, 4.0), Vector3(-6.5, 0, -2.0), Vector3(3.0, 0, -8.0)]:
+		G.main.spawn_pickup("paint", mid + q * big)
+	G.main.spawn_pickup("shroom", mid + Vector3(-3.0, 0, -8.0) * big)
+	G.main.spawn_pickup("shroom", mid + Vector3(8.0, 0, -2.0) * big)
+	var boss = ELEPHANT.new() if elephant else BOSS.new()
 	boss.arena = mid
-	boss.position = mid + Vector3(0, 0, 8)   # right by the way in. it's on you as soon as you land
+	boss.position = mid + Vector3(0, 0, -4.0) * big   # facing you. it's on you as soon as you land
 	boss.rotation.y = PI
 	G.main.world.add_child(boss)
+
+
+## The roach's room, after the picture it came from: giant mushrooms over you on both sides, steps of rock
+## with ferns and brush growing out of them, vines, the cave going on behind it. All of it round the edge.
+## The floor in the middle stays flat and clear.
+func _grove(mid: Vector3) -> void:
+	var rim := arena_half
+	_wkit()
+	kit["broad"] = _frond_mesh(7, 8, 0.85, 1.0, 0.75, 0.19, 0.35, false)
+	kit["palm"] = _frond_mesh(11, 14, 2.7, 0.9, 1.9, 0.34, 0.05, true)
+	var vine := CylinderMesh.new()
+	vine.top_radius = 0.03
+	vine.bottom_radius = 0.015
+	vine.height = 1.0
+	vine.radial_segments = 5
+	vine.rings = 4
+	kit["vine"] = vine
+	m["leaf0"] = G.neon_mat(Color(0.09, 0.14, 0.055), Color(0.15, 1.0, 0.25), 0.45, 0.0, 1.0, 0.9, 0.9)
+	m["leaf1"] = G.neon_mat(Color(0.13, 0.16, 0.06), Color(0.6, 1.0, 0.1), 0.45, 0.0, 1.0, 0.9, 0.9)
+	m["fern"] = G.neon_mat(Color(0.13, 0.22, 0.07), Color(0.3, 1.0, 0.2), 0.4, 0.0, 1.0, 0.5, 0.9)
+	m["broad0"] = G.neon_mat(Color(0.12, 0.21, 0.08), Color(0.1, 1.0, 0.5), 0.45, 0.0, 1.0, 0.4, 0.5)
+	m["palm0"] = G.neon_mat(Color(0.13, 0.21, 0.06), Color(0.1, 1.0, 0.6), 0.5, 0.0, 1.0, 0.5, 0.6)
+	m["vine"] = G.neon_mat(Color(0.1, 0.12, 0.05), Color(0.2, 1.0, 0.4), 0.4, 0.0, 1.0, 0.7, 1.0)
+	m["moss"] = G.neon_mat(Color(0.27, 0.32, 0.11), Color(0.3, 1.0, 0.3), 0.5, 0.0, 1.0, 0.7, 1.0)
+	m["rock"] = G.neon_mat(Color(0.21, 0.18, 0.13), Color(0.35, 0.8, 0.35), 3.0, 0.0, 1.0, 0.9, 0.95)
+	for k in ["leaf0", "leaf1", "fern", "broad0", "palm0", "vine", "moss", "rock"]:
+		m[k].set_shader_parameter("blotch", 0.0)
+	var neons := [Color(0.5, 0.08, 1.0), Color(0.08, 0.6, 1.0), Color(0.95, 0.12, 0.8), Color(0.3, 0.15, 1.0)]
+	var steps := Node3D.new()
+	add_child(steps)
+	for di in 4:
+		var d: Vector2i = LAYOUT.DIRS[di]
+		var out := Vector3(d.x, 0, d.y)
+		var along := Vector3(d.y, 0, -d.x)
+		var turn := atan2(out.x, out.z)
+		# three steps of rock up to the wall, ragged to look at
+		for s in 3:
+			var top := 0.3 + s * 0.32
+			var deep := 1.75 - s * 0.5
+			var a := -rim
+			while a < rim:
+				var wd := rng.randf_range(1.1, 2.4)
+				var dp := deep - rng.randf_range(0.0, 0.35)
+				var b := _box(Vector3(wd + 0.3, top, dp), mid + out * (rim - dp * 0.5) + along * (a + wd * 0.5) + Vector3(0, top * 0.5, 0), m["rock"], false, steps)
+				b.rotation.y = turn + rng.randf_range(-0.07, 0.07)
+				if rng.randf() < 0.6:
+					_wpush("moss", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3(rng.randf_range(0.5, 1.1), 0.12, rng.randf_range(0.4, 0.7))), b.position + Vector3(0, top * 0.5, 0) - out * dp * 0.2), false)
+				a += wd
+		# you slide along one straight edge. bullets get the real thing
+		var edge := StaticBody3D.new()
+		edge.collision_layer = 32
+		edge.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(rim * 2.0, 4.0, 1.7)
+		cs.shape = sh
+		edge.add_child(cs)
+		add_child(edge)
+		edge.position = mid + out * (rim - 0.85) + Vector3(0, 2.0, 0)
+		edge.rotation.y = turn
+		# the towering ones, nothing right behind where you land or in front of the cave
+		var spots := [-0.78, -0.36, 0.4, 0.8] if d.x != 0 else [-0.5, 0.5]
+		for k in spots.size():
+			var p: Vector3 = mid + out * (rim - rng.randf_range(0.75, 1.1)) + along * (spots[k] * rim + rng.randf_range(-0.4, 0.4))
+			_giant(p, rng.randf_range(0.98, 1.2), neons[(di + k) % 4])
+			if k % 2 == 0:
+				_grove_light(p - out * 1.8 + Vector3(0, 4.0, 0), neons[(di + k) % 4], 14.0, 3.2)
+		# and a crowd of smaller ones under them
+		for k in 5:
+			var q := mid + out * (rim - rng.randf_range(0.5, 1.1)) + along * rng.randf_range(-0.92, 0.92) * rim
+			if d.x == 0 and d.y < 0 and absf(q.x - mid.x) < 4.5:
+				continue
+			_giant(q + Vector3(0, 0.3, 0), rng.randf_range(0.28, 0.52), neons[rng.randi() % 4])
+		for k in 16:
+			_shroom_model(mid + out * (rim - rng.randf_range(0.5, 1.7)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, 0.45, 0), rng.randf_range(0.5, 2.0))
+		# green stuff, thickest at the wall
+		for k in 14:
+			var q := mid + out * (rim - rng.randf_range(0.5, 1.75)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, rng.randf_range(0.25, 0.7), 0)
+			if d.y > 0 and absf(q.x - mid.x) < 3.5:
+				continue   # you land here
+			var fern := rng.randf() < 0.7
+			var sc := rng.randf_range(0.9, 1.8) if fern else rng.randf_range(0.5, 0.95)
+			_wpush("fern" if fern else "broad0", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3.ONE * sc), q), false)
+		for k in 4:
+			var q := mid + out * (rim - rng.randf_range(0.4, 0.9)) + along * rng.randf_range(-0.95, 0.95) * rim
+			if d.x == 0 and d.y < 0 and absf(q.x - mid.x) < 4.5:
+				continue
+			_wbush(q + Vector3(0, 0.4, 0), rng.randf_range(1.2, 1.9), rng.randf_range(1.1, 2.1), false)
+		# brackets and vines up the rock
+		for k in 7:
+			var br := _sphere(rng.randf_range(0.3, 0.75), 0.3, mid + out * (rim - rng.randf_range(0.5, 0.9)) + along * rng.randf_range(-0.95, 0.95) * rim + Vector3(0, rng.randf_range(1.8, 7.0), 0), _fungus(Color(0.4, 0.29, 0.17), neons[rng.randi() % 4]), null, true)
+			br.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, 0)
+		for k in 14:
+			var l := rng.randf_range(2.0, 6.5)
+			_wpush("vine", Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.06, 0.06), 0, rng.randf_range(-0.06, 0.06))) * Basis.from_scale(Vector3(1.4, l, 1.4)), mid + out * (rim - rng.randf_range(0.6, 1.3)) + along * rng.randf_range(-0.97, 0.97) * rim + Vector3(0, H - l * 0.5, 0)), false)
+	# palms leaning in from the corners
+	for i in 4:
+		var c := Vector3(1 if i % 2 == 0 else -1, 0, 1 if i < 2 else -1)
+		for k in 2:
+			_wpush("palm0", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.8, 1.05)), mid + c * (rim - rng.randf_range(1.0, 1.8)) + Vector3(0, 0.6 + k * 0.9, 0)), false)
+	# moss on the open floor. flat: you walk over it
+	for i in 34:
+		_wpush("moss", Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)) * Basis.from_scale(Vector3(rng.randf_range(0.6, 2.2), 0.035, rng.randf_range(0.5, 1.4))), mid + Vector3(rng.randf_range(-rim, rim), 0.0, rng.randf_range(-rim, rim)) * 0.85), false)
+	_wflush()
+	_fit(steps, false)
+	# the cave goes on, behind it
+	var mouth := QuadMesh.new()
+	mouth.size = Vector2(9.5, 8.5)
+	var mm := ShaderMaterial.new()
+	mm.shader = preload("res://shaders/cave_mouth.gdshader")
+	_mi(mouth, mid + Vector3(0, 4.6, -rim + 0.12), mm).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_grove_light(mid + Vector3(0, 4.0, -rim + 2.0), Color(0.1, 0.9, 0.9), 13.0, 4.0)
+	var cold := OmniLight3D.new()
+	cold.light_color = Color(0.6, 0.75, 0.8)
+	cold.light_energy = 1.6
+	cold.omni_range = 11.0
+	cold.position = mid + Vector3(0, 4.5, -rim + 1.6)
+	add_child(cold)
+	_creek(mid)
+	# a work lamp stood on the ledge each side, under the caps
+	for side in [-1.0, 1.0]:
+		var lp := mid + Vector3(side * (rim - 2.0), 2.3, side * -2.0)
+		var wl := OmniLight3D.new()
+		wl.light_color = Color(1.0, 0.78, 0.5)
+		wl.light_energy = 3.2
+		wl.omni_range = 13.0
+		wl.position = lp - Vector3(side * 0.3, 0, 0)
+		add_child(wl)
+		_cyl(0.03, 0.04, 1.9, lp - Vector3(0, 1.0, 0), m["metal"])
+		_box(Vector3(0.1, 0.26, 0.4), lp + Vector3(side * 0.06, 0, 0), m["metal"], false)
+		_box(Vector3(0.04, 0.2, 0.34), lp, G.emat(Color(1.0, 0.82, 0.55), 5.0), false)
+	# spores, in the air everywhere. dust, till you're high
+	for i in 3:
+		var ps := CPUParticles3D.new()
+		ps.amount = 70
+		ps.lifetime = 9.0
+		ps.preprocess = 9.0
+		ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		ps.emission_box_extents = Vector3(rim - 1.0, 3.2, rim - 1.0)
+		ps.direction = Vector3(0.3, 1, 0.2)
+		ps.spread = 70.0
+		ps.gravity = Vector3.ZERO
+		ps.initial_velocity_min = 0.08
+		ps.initial_velocity_max = 0.35
+		ps.scale_amount_min = 0.5
+		ps.scale_amount_max = 1.6
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE * 0.035
+		ps.mesh = bm
+		ps.material_override = _fungus(Color(0.5, 0.46, 0.36), [Color(0.8, 0.3, 1.0), Color(0.2, 0.9, 1.0), Color(1.0, 0.35, 0.8)][i], 0.0, 0.0)
+		ps.material_override.set_shader_parameter("glow", 3.0)
+		ps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ps.position = mid + Vector3(0, 3.6, 0)
+		add_child(ps)
+
+
+func _grove_light(p: Vector3, col: Color, reach: float, energy: float) -> void:
+	var gl := OmniLight3D.new()
+	gl.light_color = col
+	gl.light_energy = 0.0
+	gl.omni_range = reach
+	gl.position = p
+	add_child(gl)
+	high_lights.append([gl, energy])
+
+
+## One winding ribbon from the cave to where you came in.
+func _creek(mid: Vector3) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 40
+	var rows := []
+	for i in n + 1:
+		var z := lerpf(-arena_half + 0.2, arena_half - 1.0, float(i) / n)
+		var x := sin(z * 0.42 + 0.6) * 2.6 + sin(z * 0.17) * 1.2
+		var w := 1.5 + 0.45 * sin(z * 0.9 + 1.0)
+		rows.append([Vector3(x - w, 0.02, z), Vector3(x + w, 0.02, z), z + arena_half])
+	for i in n:
+		var a: Array = rows[i]
+		var b: Array = rows[i + 1]
+		for v in [[a, 0], [a, 1], [b, 0], [b, 0], [a, 1], [b, 1]]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(Vector2(v[1], v[0][2]))
+			st.add_vertex(v[0][v[1]])
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/creek.gdshader")
+	_mi(st.commit(), mid, mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## The elephant's room: what's left of some stone columns. They stop bullets, until it walks into one.
+func _ruins(mid: Vector3) -> void:
+	var stone := G.neon_mat(Color(0.27, 0.25, 0.2), Color(0.15, 0.9, 0.8), 1.2, 0.0, 1.0, 1.0, 0.95)
+	stone.set_shader_parameter("blotch", 0.0)
+	m["stone"] = stone
+	for q in [Vector3(-7.0, 0, 5.2), Vector3(7.2, 0, 4.6), Vector3(-9.0, 0, -1.5), Vector3(8.8, 0, -3.0), Vector3(-5.6, 0, -8.6), Vector3(5.4, 0, -9.0)]:
+		var root := Node3D.new()
+		root.position = mid + q
+		root.rotation.y = rng.randf_range(-0.3, 0.3)
+		add_child(root)
+		_box(Vector3(1.7, 0.35, 1.7), Vector3(0, 0.17, 0), stone, true, root)
+		var y := 0.35
+		for i in rng.randi_range(4, 6):
+			var h := rng.randf_range(0.5, 0.75)
+			var b := _box(Vector3(rng.randf_range(1.08, 1.26), h - 0.03, rng.randf_range(1.08, 1.26)), Vector3(rng.randf_range(-0.05, 0.05), y + h * 0.5, rng.randf_range(-0.05, 0.05)), stone, true, root)
+			b.rotation.y = rng.randf_range(-0.08, 0.08)
+			y += h
+		pillars.append(root)
+	for i in 4:   # rubble in the corners
+		var c := mid + Vector3(1 if i % 2 == 0 else -1, 0, 1 if i < 2 else -1) * (arena_half - 1.0)
+		for k in 7:
+			var s := rng.randf_range(0.3, 0.9)
+			var b := _box(Vector3(s, s * 0.7, s * 0.9), c + Vector3(rng.randf_range(-0.9, 0.9), s * 0.3, rng.randf_range(-0.9, 0.9)), stone)
+			b.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+
+
+## Any column within r of here comes down.
+func smash_pillars(at: Vector3, r: float) -> void:
+	for p in pillars.duplicate():
+		if Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() > r + 0.6:
+			continue
+		pillars.erase(p)
+		G.play("stomp", p.global_position, 6.0, 0.7)
+		G.play("thunk", p.global_position, 5.0, 0.4)
+		G.main.shake(0.5)
+		G.main.spawn_burst(p.global_position + Vector3(0, 1.5, 0), Color(0.3, 0.27, 0.22), 40, 7.0)
+		for i in 9:   # bits of it, only to look at
+			var rb := RigidBody3D.new()
+			rb.collision_layer = 0
+			rb.collision_mask = 1
+			var s := Vector3(randf_range(0.25, 0.6), randf_range(0.2, 0.45), randf_range(0.25, 0.6))
+			var cs := CollisionShape3D.new()
+			var sh := BoxShape3D.new()
+			sh.size = s
+			cs.shape = sh
+			rb.add_child(cs)
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = s
+			mi.mesh = bm
+			mi.material_override = m["stone"]
+			rb.add_child(mi)
+			add_child(rb)
+			rb.global_position = p.global_position + Vector3(randf_range(-0.5, 0.5), 0.4 + i * 0.32, randf_range(-0.5, 0.5))
+			rb.linear_velocity = Vector3(randf_range(-4, 4), randf_range(0, 3), randf_range(-4, 4))
+			rb.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+		p.queue_free()
 
 
 func _giant(p: Vector3, s: float, neon: Color) -> void:
@@ -244,12 +492,15 @@ func _giant(p: Vector3, s: float, neon: Color) -> void:
 func open_exit(away_from: Vector3) -> void:
 	var best := 1e9
 	var at := Vector3.ZERO
-	for q in [Vector3.ZERO, Vector3(0, 0, -S * 2.0), Vector3(0, 0, -S)]:
+	var turn := 0.0
+	for i in 4:   # against the middle of one of the walls
+		var q := arena_mid + Vector3(0, 0, arena_half - 2.5).rotated(Vector3.UP, i * PI * 0.5)
 		var d: float = q.distance_to(G.player.global_position)
-		if d < best and q.distance_to(away_from) > 8.5:
+		if d < best and q.distance_to(away_from) > 7.0:
 			best = d
 			at = q
-	_make_exit_door(at, rng.randi_range(0, 3) * PI * 0.5)
+			turn = i * PI * 0.5
+	_make_exit_door(at, turn)
 	G.play("portal", at, -4.0, 0.6)
 
 
@@ -258,7 +509,7 @@ func open_exit(away_from: Vector3) -> void:
 ## Which piece of the floor a point is in. Pieces are numbered in walking order, the start room is 0.
 func area_of(p: Vector3) -> int:
 	if theme == "cellar":
-		return 0 if p.z > -S * 0.5 and absf(p.x) < S * 0.5 else 1
+		return 1   # all one room, and it never was peaceful
 	return plan.area_at(p)
 
 
@@ -798,11 +1049,12 @@ func _door_frames() -> void:
 			var w := float(r.size.x if d.y != 0 else r.size.y)
 			var h: float = minf(hall["h"], plan.areas[i]["h"])
 			var fr := Node3D.new()
+			fr.set_meta("what", "door frame")
 			here.add_child(fr)
 			for s in [-1.0, 1.0]:
 				_box(Vector3(0.14, h, 0.14), mid + along * s * (w * 0.5 - 0.05) + Vector3(0, h * 0.5, 0), m["door"], false, fr)
 			_box(Vector3(0.14, 0.14, 0.14) + along * (w - 0.14), mid + Vector3(0, h - 0.05, 0), m["door"], false, fr)
-			_fit(fr)
+			_fit(fr, false)   # the wall behind it stops you. the trim would only catch your shoulder
 
 
 ## The way on is marked, the way back isn't. A lit sign over every doorway you haven't been through
@@ -930,7 +1182,7 @@ func _sign(at: Vector3, face: Vector3, arrow: String, s: float) -> void:
 	label.position = Vector3(0, 0, 0.05)
 	root.add_child(label)
 	if arrow != "":
-		var x := 1.0 if arrow == "right" else -1.0   # viewer's right is local +X
+		var x := 1.0 if arrow == "right" else -1.0
 		label.position.x = -x * 0.14
 		label.pixel_size = 0.0027
 		for q in [-1.0, 1.0]:
@@ -1187,10 +1439,14 @@ func _crate(i: int, s: float, within) -> void:
 		return
 	_solid(spot, Vector2.ONE * s * 0.6)
 	var turn := rng.randf_range(-0.3, 0.3)
-	_box(Vector3.ONE * s, spot + Vector3(0, s * 0.5, 0), m["crate"]).rotation.y = turn
+	var lower := _box(Vector3.ONE * s, spot + Vector3(0, s * 0.5, 0), m["crate"], false)
+	lower.rotation.y = turn
+	_fit(lower)
 	if rng.randf() < 0.45:
 		var s2 := s * 0.65
-		_box(Vector3.ONE * s2, spot + Vector3(0, s + s2 * 0.5, 0), m["crate"]).rotation.y = rng.randf() * TAU
+		var upper := _box(Vector3.ONE * s2, spot + Vector3(0, s + s2 * 0.5, 0), m["crate"], false)
+		upper.rotation.y = rng.randf() * TAU
+		_fit(upper)
 
 
 ## Ceiling fixture with two fluorescent tubes. Returns the tubes.
@@ -1740,6 +1996,56 @@ func _clothes(pos: Vector3, scl: float, parent: Node3D) -> Node3D:
 	return root
 
 
+var gun_prop: Node3D = null   # the revolver on the table, until you've got it
+
+## Floor 1, right in front of you when you wake up: a table, a lamp, and the gun.
+func _gun_table() -> void:
+	var at := Vector3(0, 0, -1.2)
+	_solid(at, Vector2(0.75, 0.4))
+	var root := Node3D.new()
+	root.position = at
+	here.add_child(root)
+	_box(Vector3(1.5, 0.06, 0.8), Vector3(0, 0.87, 0), m["wood"], false, root)
+	_box(Vector3(1.34, 0.1, 0.64), Vector3(0, 0.79, 0), m["wood"], false, root)
+	for x in [-0.66, 0.66]:
+		for z in [-0.32, 0.32]:
+			_box(Vector3(0.07, 0.84, 0.07), Vector3(x, 0.42, z), m["wood"], false, root)
+	var cn := _cyl(0.055, 0.055, 0.2, Vector3(0.52, 0.955, -0.2), _paint_mat(), false, root, 12)
+	cn.rotation = Vector3(0, 0.7, PI * 0.5)   # an empty, on its side
+	_fit(root)
+	# on its side, muzzle off to the left, all six in it
+	gun_prop = G.player.gun_copy()
+	gun_prop.rotation = Vector3(0, 1.15, 0)
+	gun_prop.rotate_object_local(Vector3.FORWARD, PI * 0.5)
+	gun_prop.scale = Vector3.ONE * 1.35
+	gun_prop.position = Vector3(0.04, 0.945, 0.06)
+	root.add_child(gun_prop)
+	# the lamp over it
+	var h: float = plan.areas[0]["h"]
+	var drop := 2.6
+	_cyl(0.008, 0.008, h - drop, Vector3(at.x, (h + drop) * 0.5, at.z), m["metal"], false, null, 6)
+	_cyl(0.05, 0.24, 0.16, Vector3(at.x, drop, at.z), m["metal"], false, null, 16)
+	_sphere(0.05, 0.1, Vector3(at.x, drop - 0.08, at.z), G.emat(Color(1.0, 0.82, 0.5), 5.0))
+	var l := SpotLight3D.new()
+	l.position = Vector3(at.x, drop - 0.1, at.z)
+	l.rotation.x = -PI * 0.5
+	l.light_color = Color(1.0, 0.82, 0.55)
+	l.light_energy = 4.0
+	l.light_cull_mask = 0xFFFFF & ~Player.VM_LAYER   # not your hands: they'd burn out this close
+	l.spot_range = 4.5
+	l.spot_angle = 38.0
+	l.shadow_enabled = true
+	here.add_child(l)
+
+
+## Close enough to the table to pick the gun up off it?
+func gun_in_reach(p: Vector3) -> bool:
+	if gun_prop == null:
+		return false
+	var d := gun_prop.global_position - p
+	return Vector2(d.x, d.z).length() < 1.7
+
+
 func _workbench(i: int) -> void:
 	var spot = _spot(i, 1.25)
 	if spot == null:
@@ -1783,7 +2089,7 @@ func _shape_box(size: Vector3) -> BoxShape3D:
 ## reach down to the floor so there is nothing to catch a foot under.
 ## A part that moves (spinners, bobbers, ducks...) gets its own bodies under it, so its collision goes
 ## where it goes. Call once the prop is built.
-func _fit(root: Node3D) -> void:
+func _fit(root: Node3D, walk := true) -> void:
 	var moving := {}
 	for list in [spinners, sliders, bobbers, turners, swingers, gondolas, rockers, pendulums]:
 		for e in list:
@@ -1793,6 +2099,8 @@ func _fit(root: Node3D) -> void:
 	bodies.append(body)
 	_fit_walk(root, root, Transform3D.IDENTITY, moving, body, bodies)
 	for b in bodies:
+		if not walk:
+			b[1].clear()   # bullets only
 		_walk_build(b)
 
 
@@ -2062,7 +2370,8 @@ func _decor_theater(i: int) -> void:
 			if rng.randf() < 0.3:
 				var n := int(minf(w["len"], 5.0) / 0.3)
 				for k in n:
-					_cyl(0.13, 0.16, h, w["mid"] + w["along"] * (k - (n - 1) * 0.5) * 0.3 + w["n"] * 0.03 + Vector3(0, h * 0.5, 0), m["seat"], true, null, 8)
+					# flat on the wall: stops a bullet, doesn't catch your shoulder
+					_fit(_cyl(0.13, 0.16, h, w["mid"] + w["along"] * (k - (n - 1) * 0.5) * 0.3 + w["n"] * 0.03 + Vector3(0, h * 0.5, 0), m["seat"], false, null, 8), false)
 	if not plan.is_link(i):
 		var pop := StandardMaterial3D.new()
 		pop.albedo_color = Color(0.95, 0.85, 0.5)
@@ -2205,22 +2514,22 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 	here.add_child(root)
 	var frame: Material = m["door"]
 	for sx in [-1.0, 1.0]:
-		_box(Vector3(0.14, 2.3, 0.18), Vector3(sx * 0.62, 1.15, 0), frame, true, root)
-	_box(Vector3(1.38, 0.14, 0.18), Vector3(0, 2.37, 0), frame, true, root)
+		_box(Vector3(0.14, 2.9, 0.18), Vector3(sx * 0.62, 1.45, 0), frame, true, root)
+	_box(Vector3(1.38, 0.14, 0.18), Vector3(0, 2.97, 0), frame, true, root)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.0, 0.0, 0.0)
 	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dark.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var q := QuadMesh.new()
-	q.size = Vector2(1.1, 2.3)
-	_mi(q, Vector3(0, 1.15, 0), dark, root)
+	q.size = Vector2(1.1, 2.9)
+	_mi(q, Vector3(0, 1.45, 0), dark, root)
 	# the door itself, swung open
 	var hinge := Node3D.new()
 	hinge.position = Vector3(-0.55, 0, 0.05)
 	hinge.rotation.y = -1.9
 	root.add_child(hinge)
 	var plain: bool = theme in ["basement", "cellar", "woods", "jungle", "carnival", "house"]
-	_box(Vector3(1.08, 2.25, 0.05), Vector3(0.54, 1.13, 0), m["wood"] if plain else m["metal"], true, hinge)
+	_box(Vector3(1.08, 2.85, 0.05), Vector3(0.54, 1.43, 0), m["wood"] if plain else m["metal"], true, hinge)
 	var label := Label3D.new()
 	label.font_size = 96
 	label.pixel_size = 0.004
@@ -2230,25 +2539,25 @@ func _make_exit_door(cp: Vector3, turn: float) -> void:
 		label.text = "DOWN"
 		label.modulate = Color(0.75, 0.08, 0.05)
 		label.shaded = true
-		label.position = Vector3(0, 2.75, 0.1)
+		label.position = Vector3(0, 3.28, 0.1)
 		label.rotation.z = 0.08
 		var bulb := OmniLight3D.new()
 		bulb.light_color = Color(1.0, 0.75, 0.5)
 		bulb.light_energy = 1.6
 		bulb.omni_range = 6.0
-		bulb.position = Vector3(0, 3.3, 0.6)
+		bulb.position = Vector3(0, 3.5, 0.6)
 		root.add_child(bulb)
 		_sphere(0.08, 0.16, bulb.position, G.emat(Color(1.0, 0.8, 0.5), 6.0), root)
 	else:
 		label.text = "EXIT"
 		label.modulate = Color(3.0, 0.2, 0.15)
 		label.shaded = false
-		label.position = Vector3(0, 2.7, 0.1)
+		label.position = Vector3(0, 3.28, 0.1)
 		var red := OmniLight3D.new()
 		red.light_color = Color(1.0, 0.15, 0.1)
 		red.light_energy = 1.2
 		red.omni_range = 5.0
-		red.position = Vector3(0, 2.7, 0.6)
+		red.position = Vector3(0, 3.2, 0.6)
 		root.add_child(red)
 	root.add_child(label)
 
@@ -3031,7 +3340,7 @@ func _spawn_contents() -> void:
 		_pockets(i)
 		_bear_traps(i)
 		for k in maxi(1, roundi(_size_k(i))):
-			var kinds := {"paint": 0.25, "shroom": 0.25, "ammo": 0.015}   # ammo basically never: go get your bullets back
+			var kinds := {"paint": 0.25, "shroom": 0.25}   # never bullets: you have six, go get them back
 			for q in kinds.keys():
 				if rng.randf() < kinds[q]:
 					var ps = _spot(i, 0.4, true)
@@ -3285,7 +3594,7 @@ func _hidden(i: int, eye: Vector3, within):
 const BEAM := preload("res://shaders/beam.gdshader")
 const OPEN_SKY := ["woods", "jungle", "carnival"]
 const CLUB_COLS := [Color(1.0, 0.1, 0.6), Color(0.15, 0.4, 1.0), Color(0.6, 0.15, 1.0), Color(0.1, 1.0, 0.8), Color(1.0, 0.45, 0.1)]
-const NEON_WORDS := ["NOT AGAIN", "LAST CALL", "NO RE-ENTRY", "DRINK WATER", "OPEN", "VIP", "HYDRATE", "EXIT?"]
+const NEON_WORDS := ["HUFF PAINT", "LAST CALL", "NO RE-ENTRY", "DRINK WATER", "OPEN", "VIP", "HYDRATE", "EXIT?"]
 var beat_mats: Array = []   # shaders that keep time with the music
 var movers: Array = []      # [pivot, phase, colour offset, beam material, spot, base energy]
 var spinners: Array = []    # [node, radians per second]
@@ -4767,7 +5076,7 @@ func _window(i: int, w: Dictionary) -> bool:
 	_box(Vector3(1.0, 0.05, 0.04), Vector3(0, 1.75, 0.03), m["panel"], false, root)
 	_box(Vector3(0.04, 1.5, 0.04), Vector3(0, 1.75, 0.03), m["panel"], false, root)
 	_box(Vector3(1.6, 0.04, 0.04), Vector3(0, 2.82, 0.08), m["brass"], false, root)   # the curtain rod
-	_fit(root)
+	_fit(root, false)   # all of it flat on the wall
 	var l := OmniLight3D.new()
 	l.light_color = Color(0.55, 0.65, 1.0)
 	l.light_energy = 0.35

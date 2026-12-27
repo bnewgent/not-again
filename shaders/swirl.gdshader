@@ -4,6 +4,8 @@ render_mode world_vertex_coords;
 
 global uniform float fumes;
 global uniform float trip;
+global uniform float hue_fumes;   // fumes and trip for anything times TIME, see g.gd
+global uniform float hue_trip;
 
 uniform vec3 real_color : source_color = vec3(0.05, 0.06, 0.07);
 uniform float ragged = 0.0;   // 0 = clean disc, 1 = puddle edge
@@ -36,7 +38,7 @@ void fragment() {
 	}
 	float h = clamp(fumes + trip * 0.7, 0.0, 1.2);
 	float dir = seed > 0.5 ? 1.0 : -1.0;
-	float spin = a * 2.0 * dir + r * 7.0 - TIME * (1.5 + 2.0 * h) + s;
+	float spin = a * 2.0 * dir + r * 7.0 - TIME * (1.5 + 2.0 * clamp(hue_fumes + hue_trip * 0.7, 0.0, 1.2)) + s;
 	vec3 c = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + spin + sin(r * 9.0 + s));
 	ALBEDO = mix(real_color, c * 0.3, min(h, 1.0));
 	ROUGHNESS = rough;
