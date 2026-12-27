@@ -6,7 +6,6 @@ extends Node3D
 const PART := preload("res://scripts/boss_part.gd")
 const GLITCH := preload("res://shaders/glitch.gdshader")
 const FUNGUS := preload("res://shaders/fungus.gdshader")
-const VOX := preload("res://scripts/voxels.gd")
 
 const TITLE := "FUNGAL ROACH BEHEMOTH"
 const WALK := 3.7
@@ -54,11 +53,9 @@ func _ready() -> void:
 	body = Node3D.new()
 	body.position.y = 1.0
 	add_child(body)
-	var t0 := Time.get_ticks_msec()
 	_build_body()
 	_build_head()
 	_build_legs()
-	print("[Info] roach built in %d ms" % (Time.get_ticks_msec() - t0))
 	var loops := floori((G.floor_num - 1) / 4.0)
 	total = 0.0
 	for p in weak:
@@ -142,438 +139,139 @@ func _part(parent: Node3D, pos: Vector3, kind: String, r: float, hp := 0.0) -> A
 	return p
 
 
-# The Brood Mother, out of blocks: a swollen back half split open and packed with eggs, little ones
-# riding on it, toadstools pushing out of the cracks. Sober they're real toadstools; high they're pastel
-# neon lit from inside (voxel_glow.gdshader). Positions are in the body's space, its middle at 0.
-
-const SHELL_V := 0.075
-const CAP_V := 0.06
-const FINE_V := 0.04
-const CHITIN := [[Color(0.17, 0.085, 0.05), Color(0.14, 0.07, 0.045), Color(0.21, 0.11, 0.06)]]
-const CHITIN2 := [[Color(0.26, 0.13, 0.07), Color(0.24, 0.12, 0.06)]]
-const SEAM := [[Color(0.07, 0.035, 0.025)]]
-const BELLY := [[Color(0.1, 0.055, 0.04), Color(0.12, 0.065, 0.045)]]
-const LEG := [[Color(0.2, 0.1, 0.06), Color(0.17, 0.085, 0.05)]]
-const THORN := [[Color(0.5, 0.38, 0.2)]]
-const EYE := [[Color(0.5, 0.03, 0.02), Color(0.42, 0.02, 0.02)]]
-const EYERIM := [[Color(0.12, 0.2, 0.08)]]
-const SHINE := [[Color(0.95, 0.85, 0.8)]]
-const MEAT := [[Color(0.34, 0.12, 0.12), Color(0.3, 0.1, 0.1)]]
-const TOOTH := [[Color(0.75, 0.69, 0.53), Color(0.68, 0.6, 0.45)]]
-const SLIME := [[Color(0.2, 0.24, 0.1), Color(0.17, 0.2, 0.08)]]
-const EGG := [[Color(0.78, 0.72, 0.55), Color(0.72, 0.66, 0.5)]]
-# what each part is when high: neon colour, alpha how much it glows
-const N_CHITIN := Color(0.32, 0.05, 0.045, 0.1)
-const N_CHITIN2 := Color(0.42, 0.08, 0.05, 0.1)
-const N_SEAM := Color(0.5, 0.06, 0.45, 0.4)
-const N_BELLY := Color(0.22, 0.04, 0.2, 0.06)
-const N_LEG := Color(0.36, 0.05, 0.1, 0.1)
-const N_THORN := Color(1.0, 0.6, 0.12, 0.5)
-const N_EYE := Color(1.0, 0.08, 0.05, 0.75)
-const N_EYERIM := Color(0.25, 1.0, 0.35, 0.6)
-const N_SHINE := Color(1, 1, 1, 1.0)
-const N_MEAT := Color(1.0, 0.2, 0.5, 0.25)
-const N_TOOTH := Color(1.0, 0.95, 0.8, 0.3)
-const N_SLIME := Color(0.35, 1.0, 0.45, 0.7)
-const N_EGG := Color(1.0, 0.97, 0.65, 0.75)
-const VIOLET := Color(0.62, 0.2, 1.0)
-const CYAN := Color(0.15, 0.85, 1.0)
-const PINK := Color(1.0, 0.3, 0.8)
-const LIME := Color(0.55, 1.0, 0.3)
-const BLUE := Color(0.3, 0.45, 1.0)
-
-
-func _partner(h: Color) -> Color:
-	if h == VIOLET: return PINK
-	if h == CYAN: return VIOLET
-	if h == PINK: return CYAN
-	if h == LIME: return CYAN
-	return PINK
-
-
-## Catmull-Rom through the points, n steps between each pair.
-func _spline(pts: Array, n: int) -> Array:
-	var out := []
-	for i in pts.size() - 1:
-		var p0: Vector3 = pts[maxi(0, i - 1)]
-		var p1: Vector3 = pts[i]
-		var p2: Vector3 = pts[i + 1]
-		var p3: Vector3 = pts[mini(pts.size() - 1, i + 2)]
-		for k in n:
-			var t := float(k) / n
-			out.append(0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t))
-	out.append(pts[-1])
-	return out
-
-
 func _build_body() -> void:
-	var v := VOX.new(SHELL_V, 81)
-	v.tint = N_CHITIN
-	v.ball(Vector3(0, 0, -0.6), Vector3(1.7, 1.15, 1.6), CHITIN, 0.1)
-	v.tint = N_CHITIN2
-	v.ball(Vector3(0, 0.2, 2.0), Vector3(2.2, 1.6, 2.4), CHITIN2, 0.12)
-	v.tint = N_BELLY
-	# dark seams between the back plates, and the belly
-	var zs := [-1.5, -0.5, 0.5, 1.4, 2.3, 3.2]
-	var hit := []
-	for c in v.cells:
-		var z: float = c.z * SHELL_V
-		if c.y * SHELL_V < -0.9:
-			v.cells[c] = v._pick(c, BELLY)
-		elif c.y * SHELL_V > -0.2:
-			for z0 in zs:
-				if absf(z - z0) < SHELL_V * 0.6:
-					hit.append(c)
-					break
-	v.tint = N_SEAM
-	var gone := hit.filter(func(c): return not v.cells.has(c + Vector3i.UP) or not v.cells.has(c + Vector3i.RIGHT) or not v.cells.has(c + Vector3i.LEFT))
-	for c in gone:
-		v.cells.erase(c)
-	for c in hit:
-		if v.cells.has(c):
-			v.cells[c] = v._pick(c, SEAM)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	# three splits down the back half, eggs bulging through
-	var f := VOX.new(FINE_V, 82)
-	f.tint = N_EGG
-	for cx in [-0.9, 0.9, 0.0]:
-		v.carve_tube([Vector3(cx * 0.6, 1.55, 0.6), Vector3(cx, 1.4, 2.0), Vector3(cx * 0.8, 1.0, 3.4)], 0.32, 0.22)
-		var a := Vector3(cx * 0.6, 1.25, 0.6)
-		var b := Vector3(cx, 1.15, 2.0)
-		var c := Vector3(cx * 0.8, 0.75, 3.4)
-		for i in 14:
-			var t := i / 13.0
-			var p := a.lerp(b, minf(1.0, t * 2.0)).lerp(c, maxf(0.0, t * 2.0 - 1.0))
-			f.ball(p + Vector3((rng.randf() - 0.5) * 0.25, (rng.randf() - 0.3) * 0.15, (rng.randf() - 0.5) * 0.15), Vector3(0.13, 0.1, 0.17), EGG)
-	var sl := VOX.new(SHELL_V, 83)
-	sl.tint = N_SLIME
-	for i in 20:
-		var a := rng.randf_range(-1.2, 1.2)
-		var z := rng.randf_range(-1.26, 2.26)
-		sl.ball(Vector3(sin(a) * 1.71, cos(a) * 1.1, z), Vector3.ONE * rng.randf_range(0.12, 0.3), SLIME)
-	# passengers
-	var rider := VOX.new(FINE_V, 88)
-	rider.tint = N_CHITIN2
-	f.build(body)   # the eggs
-	f = rider
-	_tiny(f, Vector3(-0.5, 1.55, 1.6), 0.4, 1.0)
-	_tiny(f, Vector3(0.7, 1.5, 2.6), -0.9, 0.9)
-	_tiny(f, Vector3(0.2, 1.15, 0.2), 2.6, 0.85)
-	_tiny(f, Vector3(-1.6, 0.6, 2.4), 1.6, 0.9)
-	# a crowd of small toadstools in the cracks (not targets: the shell takes those shots)
-	var g := VOX.new(CAP_V, 84)
-	var crowd := [CYAN, PINK, LIME, VIOLET, BLUE]
-	var shapes := ["dome", "bell", "umbrella"]
-	for i in 22:
-		var ca := rng.randf_range(-1.3, 1.3)
-		var cz := rng.randf_range(-1.6, 3.0)
-		var back := cz > 0.2
-		var base := Vector3(sin(ca) * 1.75 * (1.2 if back else 1.0), cos(ca) * 1.2 * (1.3 if back else 1.0) + (0.2 if back else 0.0), cz)
-		var dir := Vector3(sin(ca) * 0.9 + rng.randf_range(-0.2, 0.2), 1.0, rng.randf_range(-0.25, 0.25))
-		var o := {"shape": shapes[i % 3], "tall": rng.randf_range(1.3, 2.1), "spots": 2 + i % 3, "seed": i}
-		_shroom_fill(_shroom_geo(base, dir, rng.randf_range(0.28, 0.6), o), g, Vector3.ZERO, g, Vector3.ZERO, crowd[i % 5], o)
-	v.build(body)
-	sl.build(body)
-	rider.build(body)
-	g.build(body)
+	var shell := _chitin(Color(0.17, 0.085, 0.05), Color(0.75, 0.22, 0.08))
+	var belly := _chitin(Color(0.1, 0.055, 0.04), Color(0.5, 0.1, 0.4))
+	# overlapping back plates, biggest in the middle: [z, half width, half height]
+	var plates := [[-0.5, 1.45, 1.0], [0.4, 1.7, 1.15], [1.3, 1.75, 1.2], [2.2, 1.55, 1.05], [3.0, 1.2, 0.8], [3.65, 0.75, 0.5]]
+	for i in plates.size():
+		var p: Array = plates[i]
+		var mi := _mesh(_sph(1.0, 2.0), shell, Vector3(0, 0.05 - i * 0.04, p[0]), body, Vector3(p[1], p[2], 0.85))
+		mi.rotation.x = 0.22
+	_mesh(_sph(1.0, 2.0), belly, Vector3(0, -0.35, 1.3), body, Vector3(1.4, 0.75, 2.5))
+	_mesh(_sph(1.0, 2.0), shell, Vector3(0, 0.1, -1.4), body, Vector3(1.5, 0.95, 1.1))
 	var sh := _part(body, Vector3(0, 0, 1.3), "shell", 1.25)
 	sh.add_sphere(1.05, Vector3(0, -0.05, 1.5))
 	sh.add_sphere(1.15, Vector3(0, 0, -1.2))
 	sh.add_sphere(0.9, Vector3(0, 0, -2.5))
-	sh.add_sphere(1.35, Vector3(0, 0.3, 0.9))
-	sh.add_sphere(1.2, Vector3(0, 0.1, 2.6))
-	# the big ones: these are what you shoot off
-	_cap(Vector3(0.0, 1.05, -0.5), Vector3(0, 1, -0.15), 1.45, VIOLET, {"shape": "umbrella"}, 200.0)
-	_cap(Vector3(-1.35, 0.9, 1.0), Vector3(-0.6, 1, 0), 1.05, CYAN, {"shape": "dome"}, 200.0)
-	_cap(Vector3(1.4, 0.95, 1.2), Vector3(0.6, 1, 0.1), 1.1, PINK, {"shape": "bell"}, 200.0)
-	_cap(Vector3(-1.2, 0.9, 3.2), Vector3(-0.4, 1, 0.5), 0.95, LIME, {"shape": "bell"}, 200.0)
-	_cap(Vector3(1.15, 0.85, 3.3), Vector3(0.4, 1, 0.5), 0.95, PINK, {"shape": "dome"}, 200.0)
-	_cap(Vector3(-0.6, 1.25, -1.2), Vector3(-0.5, 1, -0.6), 0.7, BLUE, {"shape": "umbrella", "tall": 1.5}, 140.0)
+	# rot: little lumps that are clearly not the targets
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var slime := _fungus(Color(0.2, 0.24, 0.1), Color(0.2, 1.0, 0.35), 0.0, 0.0)
+	for i in 26:
+		var a := rng.randf_range(-1.2, 1.2)
+		var z := rng.randf_range(-2.0, 3.2)
+		var rad := 1.6 - absf(z - 0.9) * 0.22
+		_mesh(_sph(1.0, 2.0), slime, Vector3(sin(a) * rad, cos(a) * rad * 0.68, z), body, Vector3(1, 0.5, 1) * rng.randf_range(0.07, 0.2))
+	var violet := Color(0.6, 0.1, 1.0)
+	var cyan := Color(0.1, 0.8, 1.0)
+	var pink := Color(1.0, 0.15, 0.75)
+	_cap(Vector3(0.1, 1.0, 1.1), Vector3(0.05, 0, 0.0), 1.45, violet)
+	_cap(Vector3(-1.0, 0.75, 0.1), Vector3(-0.15, 0, 0.5), 1.05, cyan)
+	_cap(Vector3(1.05, 0.75, 0.3), Vector3(-0.1, 0, -0.5), 1.1, pink)
+	_cap(Vector3(-0.95, 0.75, 2.3), Vector3(0.25, 0, 0.5), 1.1, pink)
+	_cap(Vector3(0.95, 0.7, 2.5), Vector3(0.3, 0, -0.5), 1.0, cyan)
 
 
-## A small roach, riding.
-func _tiny(f: VOX, at: Vector3, yaw: float, k: float) -> void:
-	var T := func(p: Vector3) -> Vector3: return at + p.rotated(Vector3.UP, yaw) * k
-	var C2 := CHITIN2
-	f.ball(T.call(Vector3(0, 0.25, 0.1)), Vector3(0.3, 0.17, 0.5) * k, C2)
-	f.ball(T.call(Vector3(0, 0.22, -0.45)), Vector3(0.2, 0.13, 0.16) * k, CHITIN)
-	for i in 3:
-		for sd in [-1.0, 1.0]:
-			f.tube([T.call(Vector3(sd * 0.2, 0.2, -0.25 + i * 0.3)), T.call(Vector3(sd * 0.55, 0.0, -0.35 + i * 0.4))], 0.04, 0.03, LEG)
-	for sd in [-1.0, 1.0]:
-		f.tube([T.call(Vector3(sd * 0.08, 0.3, -0.58)), T.call(Vector3(sd * 0.35, 0.5, -1.1))], 0.03, 0.03, LEG)
-
-
-## One of the big mushrooms: the stem stays on the body, the cap is the target and breaks off.
-func _cap(base: Vector3, dir: Vector3, s: float, hue: Color, o: Dictionary, hp: float) -> void:
+## One of the five big mushrooms. s = size.
+func _cap(base: Vector3, lean: Vector3, s: float, neon: Color) -> void:
 	var root := Node3D.new()
 	root.position = base
+	root.rotation = lean
 	body.add_child(root)
-	var geo := _shroom_geo(Vector3.ZERO, dir, s, o)
-	var at: Vector3 = geo["top"] + geo["up"] * geo["hc"] * 0.35
-	var p := _part(root, at, "cap", geo["r"] * 0.95, hp)
+	var stem_h := 1.25 * s
+	_mesh(_cyl(0.16 * s, 0.26 * s, stem_h), _fungus(Color(0.55, 0.5, 0.4), neon.lerp(Color.WHITE, 0.35), 0.0, 0.0), Vector3(0, stem_h * 0.5, 0), root)
+	var p := _part(root, Vector3(0, stem_h + 0.12 * s, 0), "cap", 0.78 * s, 200.0)
 	var vis := Node3D.new()
 	p.add_child(vis)
 	p.vis = vis
-	var sv := VOX.new(CAP_V, 90 + weak.size())
-	var cv := VOX.new(CAP_V, 100 + weak.size())
-	_shroom_fill(geo, sv, Vector3.ZERO, cv, at, hue, o)
-	sv.build(root)
-	p.geo.append(cv.build(vis))
-
-
-## The shape of a mushroom: dome, umbrella or bell, standing on base and leaning along dir.
-func _shroom_geo(base: Vector3, dir: Vector3, s: float, o: Dictionary) -> Dictionary:
-	var shape: String = o.get("shape", "dome")
-	var up := dir.normalized()
-	var ref := Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP
-	var rt := ref.cross(up).normalized()
-	var fw := up.cross(rt)
-	var tall: float = o.get("tall", 1.2)
-	var L := tall * s * (1.25 if shape == "umbrella" else 0.9 if shape == "bell" else 1.0)
-	var bend := 0.12 * s
-	return {"shape": shape, "s": s, "base": base, "up": up, "rt": rt, "fw": fw, "l": L, "bend": bend,
-		"r": s * (0.92 if shape == "umbrella" else 0.62 if shape == "bell" else 0.85),
-		"hc": s * (0.42 if shape == "umbrella" else 0.85 if shape == "bell" else 0.5),
-		"top": base + up * L + rt * bend * sin(PI)}
-
-
-func _profile(shape: String, hc: float, q: float) -> Vector2:   # bottom and top of the cap over the stem top, q 0 middle .. 1 rim
-	if shape == "umbrella":
-		var tp := hc * sqrt(maxf(0.0, 1.0 - q * q)) * 0.85 + hc * 0.25 * pow(q, 6.0)
-		return Vector2(tp - hc * (0.55 * (1.0 - q) + 0.22), tp)
-	if shape == "bell":
-		return Vector2(hc * 0.62 * (1.0 - pow(q, 1.4)) - hc * 0.12, hc * pow(maxf(0.0, 1.0 - pow(q, 1.7)), 0.65))
-	return Vector2(hc * 0.32 * (1.0 - q * q) - hc * 0.1, hc * pow(maxf(0.0, 1.0 - q * q), 0.62))
-
-
-## Fill the stem into sv and the cap into cv. so and co: where each grid's 0 sits in the mushroom's space.
-## Sober a real toadstool: rusty orange paling to the middle, cream spots and gills, an off-white stem.
-## High: a pale glowing middle shading to a deep rim, glowing spots and veins in a second colour,
-## striped glowing gills, a pale glowing stem.
-func _shroom_fill(geo: Dictionary, sv: VOX, so: Vector3, cv: VOX, co: Vector3, hue: Color, o: Dictionary) -> void:
-	var shape: String = geo["shape"]
-	var s: float = geo["s"]
-	var base: Vector3 = geo["base"]
-	var up: Vector3 = geo["up"]
-	var rt: Vector3 = geo["rt"]
-	var fw: Vector3 = geo["fw"]
-	var L: float = geo["l"]
-	var R: float = geo["r"]
-	var hc: float = geo["hc"]
-	var bend: float = geo["bend"]
-	var top: Vector3 = geo["top"]
-	var hue2: Color = o.get("hue2", _partner(hue))
-	var pale := hue.lerp(Color.WHITE, 0.38)
-	var stem_n := hue.lerp(Color.WHITE, 0.6)
-	var gill_n := hue2.lerp(Color.WHITE, 0.4)
-	var r1 := (0.11 if shape == "bell" else 0.14) * s + 0.03
-	var r0 := r1 * 1.35
-	# stem: fat at the foot, a slight curve, a skirt under the cap on umbrellas
-	var z := sv.size
-	var pad := r0 * 1.8
-	var lo := Vector3i(((base.min(top) - Vector3.ONE * pad - so) / z).floor())
-	var hi := Vector3i(((base.max(top) + Vector3.ONE * pad - so) / z).ceil())
-	for x in range(lo.x, hi.x + 1):
-		for y in range(lo.y, hi.y + 1):
-			for w in range(lo.z, hi.z + 1):
-				var p := Vector3(x, y, w) * z + so
-				var u := (p - base).dot(up)
-				if u < -0.02 or u > L:
-					continue
-				var off := p - (base + up * u + rt * bend * sin(PI * minf(1.0, u / L)))
-				var rr := (off - up * off.dot(up)).length()
-				var t := u / L
-				var r := r1 + (r0 - r1) * pow(1.0 - t, 3.0) * 1.6 + r1 * 0.15 * (1.0 - t)
-				var skirt := r1 * 1.9 * (1.0 - absf(t - 0.78) / 0.035 * 0.5) if shape == "umbrella" and absf(t - 0.78) < 0.035 else 0.0
-				if rr < maxf(r, skirt):
-					var stripe := 0.9 + 0.1 * sin(atan2(off.dot(fw), off.dot(rt)) * 7.0)
-					sv.put(Vector3i(x, y, w), Color(0.62, 0.57, 0.46).lerp(Color(0.84, 0.8, 0.7), t * stripe), stem_n.lerp(Color.WHITE, 0.15 + 0.25 * t), 0.55 + 0.2 * t)
-	# cap
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(o.get("seed", 0)) * 131 + int(s * 1000.0) + int(absf(base.x) * 97.0 + absf(base.z) * 53.0)
-	var lobes := 4 + rng.randi() % 3
-	var ph := rng.randf() * TAU
-	var spots := []
-	var ns: int = o.get("spots", roundi(6 + s * 6))
-	for i in ns:
-		var q := sqrt(rng.randf()) * 0.85
-		var a := rng.randf() * TAU
-		var h := _profile(shape, hc, q).y
-		spots.append([top + up * h + (rt * cos(a) + fw * sin(a)) * q * R, (0.07 + rng.randf() * 0.08) * s + 0.03])
-	z = cv.size
-	var c_lo := top + up * (-hc * 0.2)
-	var c_hi := top + up * (hc * 1.1)
-	pad = R * 1.15
-	lo = Vector3i(((c_lo.min(c_hi) - Vector3.ONE * pad - co) / z).floor())
-	hi = Vector3i(((c_lo.max(c_hi) + Vector3.ONE * pad - co) / z).ceil())
-	for x in range(lo.x, hi.x + 1):
-		for y in range(lo.y, hi.y + 1):
-			for w in range(lo.z, hi.z + 1):
-				var p := Vector3(x, y, w) * z + co
-				var d := p - top
-				var u := d.dot(up)
-				var flat := d - up * u
-				var rr := flat.length()
-				var ang := atan2(flat.dot(fw), flat.dot(rt))
-				var re := R * (1.0 + 0.055 * sin(lobes * ang + ph) + 0.03 * sin(11.0 * ang))
-				if rr > re:
-					continue
-				var q := rr / re
-				var pr := _profile(shape, hc, q)
-				if u < pr.x or u > pr.y:
-					continue
-				var c := Vector3i(x, y, w)
-				var under := u - pr.x < z * 1.6 and q < 0.95
-				var surf := pr.y - u < z * 2.2
-				if under and not surf:   # gills: fine ribs
-					var rib := 1.0 if sin(ang * 46.0) > 0.0 else 0.72
-					cv.put(c, Color(0.74, 0.64, 0.5) * rib, gill_n * (0.75 + 0.25 * rib), 0.85)
-					continue
-				var done := false
-				if surf:
-					for sp in spots:
-						if p.distance_to(sp[0]) < sp[1]:
-							cv.put(c, Color(0.9, 0.85, 0.72), hue2.lerp(Color.WHITE, 0.45), 1.0)
-							done = true
-							break
-					if not done and q > 0.22 and q < 0.9 and sin(ang * (lobes + 5) + q * 2.5 + ph) > 0.94:   # veins
-						cv.put(c, Color(0.62, 0.3, 0.12), hue2.lerp(Color.WHITE, 0.3), 0.95)
-						done = true
-				if done:
-					continue
-				var t := pow(q, 1.4)
-				var streak := 0.06 * sin(ang * 13.0 + q * 5.0)
-				var neon := hue.lerp(hue2.lerp(Color.BLACK, 0.35), (q - 0.86) / 0.14 * 0.8) if q > 0.86 else pale.lerp(hue, clampf(t + streak, 0.0, 1.0))
-				var real := Color(0.78, 0.5, 0.22).lerp(Color(0.5, 0.16, 0.05), minf(1.0, t + streak + (0.2 if q > 0.9 else 0.0)))
-				cv.put(c, real, neon, 0.42 + 0.3 * (1.0 - t))
+	# sober: sore orange with pale warts, the only bright thing on a brown animal
+	p.geo.append(_mesh(_sph(0.85 * s, 0.62 * s, true), _fungus(Color(0.62, 0.24, 0.07), neon), Vector3(0, -0.12 * s, 0), vis))
+	p.geo.append(_mesh(_cyl(0.83 * s, 0.2 * s, 0.2 * s, 24), _fungus(Color(0.6, 0.52, 0.38), neon.lerp(Color.WHITE, 0.4), 1.0, 0.0), Vector3(0, -0.21 * s, 0), vis))
 
 
 func _build_head() -> void:
 	head = Node3D.new()
 	head.position = Vector3(0, 0.05, -2.45)
 	body.add_child(head)
-	var v := VOX.new(SHELL_V, 85)
-	v.tint = N_CHITIN
-	v.ball(Vector3(0, -0.2, -0.05), Vector3(1.15, 0.9, 0.8), CHITIN, 0.08)
-	v.tint = N_CHITIN2
-	v.ball(Vector3(0, 0.35, 0.25), Vector3(1.45, 0.3, 0.85), CHITIN2, 0.05)   # the shield over the head
-	v.build(head)
+	var skull := _chitin(Color(0.14, 0.07, 0.045), Color(0.2, 0.7, 0.25), 0.3)
+	_mesh(_sph(1.0, 2.0), skull, Vector3(0, 0, -0.2), head, Vector3(1.05, 0.85, 0.8))
 	_part(head, Vector3(0, -0.15, -0.1), "shell", 0.62)
-	var f := VOX.new(FINE_V, 86)
 	for sx in [-1.0, 1.0]:
-		# one big wet eye a side (the target), a row of little ones over it
-		var p := _part(head, Vector3(sx * 0.55, 0.05, -0.75), "eye", 0.46, 250.0)
+		# one huge wet eye per side with a few small ones around it
+		var p := _part(head, Vector3(sx * 0.56, 0.3, -0.78), "eye", 0.46, 250.0)
 		var vis := Node3D.new()
 		p.add_child(vis)
 		p.vis = vis
-		var e := VOX.new(FINE_V, 87 + int(sx))
-		var n := Vector3(sx * 0.45, 0.1, -1.0).normalized()
-		e.tint = N_EYERIM
-		e.ball(Vector3.ZERO, Vector3.ONE * 0.46, EYERIM)
-		e.tint = N_EYE
-		e.ball(n * 0.05, Vector3.ONE * 0.4, EYE)
-		e.tint = N_SHINE
-		var right := Vector3.UP.cross(n).normalized()
-		var upv := n.cross(right).normalized()
-		e.paint(n * 0.36 + upv * 0.18 - right * 0.14, Vector3.ONE * 0.1, SHINE)
-		p.geo.append(e.build(vis))
-		var cc := Vector3(sx * 0.35, 0.45, -0.7)
-		var cn := Vector3(sx * 0.2, 0.6, -1.0).normalized()
-		var cr := Vector3.UP.cross(cn).normalized()
-		for j in 3:
-			var q := cc + cr * (j - 1) * 0.18 - cn * (((j - 1) * 0.18) * ((j - 1) * 0.18) * 0.35)
-			f.tint = N_EYERIM
-			f.ball(q - cn * 0.03, Vector3.ONE * 0.13, EYERIM)
-			f.tint = N_EYE
-			f.ball(q + cn * 0.02, Vector3.ONE * 0.09, EYE)
+		var red := _chitin(Color(0.5, 0.03, 0.02), Color(1.0, 0.1, 0.04), 1.6)
+		p.geo.append(_mesh(_sph(0.43, 0.86), red, Vector3.ZERO, vis))
+		_mesh(_sph(0.07, 0.14), _plain(Color(0.95, 0.85, 0.8)), Vector3(-0.12, 0.2, -0.35), vis)
+		for q in [Vector3(sx * 0.4, 0.28, 0.05), Vector3(sx * 0.42, -0.18, 0.02), Vector3(-sx * 0.18, 0.45, 0.02)]:
+			p.geo.append(_mesh(_sph(0.15, 0.3), red, q, vis))
 		_jaw(sx)
 		_feeler(sx)
-	# a ring of fangs under the face
-	f.tint = N_TOOTH
+	var bone := _plain(Color(0.72, 0.66, 0.5))
 	for i in 7:
-		var x := (i - 3) / 6.0 * 1.0
-		var zz := -0.7 - cos(x * 2.2) * 0.25
-		f.tube([Vector3(x, -0.7, zz), Vector3(x * 1.05, -0.7 - 0.45 * (0.7 + 0.3 * cos(x * 3.0)), zz - 0.06)], 0.08, 0.02, TOOTH)
-	f.build(head)
+		var f := _mesh(_cyl(0.0, 0.07, 0.4, 6), bone, Vector3((i - 3) * 0.14, -0.7, -0.6 - cos((i - 3) * 0.4) * 0.2), head)
+		f.rotation.x = PI
 
 
-## A hooked jaw with teeth down the inside. It swings on its pivot.
 func _jaw(side: float) -> void:
-	var k := 0.85
-	var c := Vector3(0, -0.2, -0.2)
-	var pts := [Vector3(side * 0.55, -0.45, -0.45), Vector3(side * 1.15, -0.6, -1.0), Vector3(side * 1.2, -0.65, -1.75), Vector3(side * 0.75, -0.6, -2.35), Vector3(side * 0.25, -0.55, -2.55)]
+	var meat := _chitin(Color(0.34, 0.12, 0.12), Color(1.0, 0.2, 0.5), 0.7)
+	var bone := _plain(Color(0.75, 0.69, 0.53))
 	var pivot := Node3D.new()
-	pivot.position = c + pts[0] * k
+	pivot.position = Vector3(side * 0.6, -0.45, -0.45)
 	head.add_child(pivot)
 	jaws.append([pivot, side])
-	for i in pts.size():
-		pts[i] = c + pts[i] * k - pivot.position
-	var path := _spline(pts, 6)
-	var v := VOX.new(0.045, 120 + int(side))
-	v.tint = N_MEAT
-	v.tube(path, 0.32 * k, 0.08 * k, MEAT)
-	v.tint = N_TOOTH
-	for i in range(2, path.size() - 3, 2):
-		var a: Vector3 = path[i]
-		var b: Vector3 = path[i + 2]
-		var inward := (b - a).normalized().cross(Vector3(0, side, 0)).normalized()
-		if inward.x * side > 0.0:
-			inward = -inward
-		var r := 0.32 * k * (1.0 - float(i) / path.size()) + 0.06
-		var root := a + inward * r * 0.7
-		v.tube([root, root + inward * (0.22 * k + 0.05) + Vector3(0, -0.06, 0)], 0.07, 0.03, TOOTH)
-	v.build(pivot)
+	var at: Node3D = pivot
+	for i in 8:
+		var seg := Node3D.new()
+		seg.rotation.y = side * (-0.85 if i == 0 else 0.3)
+		if i > 0:
+			seg.position.z = -0.4
+		at.add_child(seg)
+		var r := 0.34 * (1.0 - i * 0.105)
+		var mi := _mesh(_cyl(r * 0.86 if i < 7 else 0.0, r, 0.5, 8), meat, Vector3(0, 0, -0.2), seg)
+		mi.rotation.x = -PI * 0.5
+		if i > 1:
+			var th := _mesh(_cyl(0.0, 0.085, 0.36, 6), bone, Vector3(-side * (r + 0.1), 0, -0.2), seg)
+			th.rotation.z = side * PI * 0.5
+		at = seg
 
 
 func _feeler(side: float) -> void:
+	var mat := _chitin(Color(0.2, 0.07, 0.05), Color(0.9, 0.2, 0.15), 0.5)
 	var at: Node3D = head
 	for i in 10:
 		var seg := Node3D.new()
 		if i == 0:
-			seg.position = Vector3(side * 0.35, 0.55, -0.5)
+			seg.position = Vector3(side * 0.35, 0.65, -0.5)
 			seg.rotation = Vector3(0.95, -side * 0.6, 0)
 		else:
 			seg.position.z = -0.5
 		at.add_child(seg)
 		var r := 0.085 * (1.0 - i * 0.07)
-		var v := VOX.new(0.035, 130 + i + int(side * 20.0))
-		v.tint = N_LEG
-		v.tube([Vector3.ZERO, Vector3(0, 0, -0.52)], r, r * 0.8, LEG)
-		v.build(seg)
+		var mi := _mesh(_cyl(r * 0.8, r, 0.52, 6), mat, Vector3(0, 0, -0.25), seg)
+		mi.rotation.x = -PI * 0.5
 		feelers.append([seg, side, i])
 		at = seg
 
 
 func _build_legs() -> void:
+	var mat := _chitin(Color(0.2, 0.1, 0.06), Color(0.55, 0.2, 0.75), 0.4)
+	var thorn := _chitin(Color(0.5, 0.38, 0.2), Color(1.0, 0.65, 0.1), 0.9)
 	var hips := [Vector3(1.0, -0.2, -1.8), Vector3(1.15, -0.25, -0.6), Vector3(1.15, -0.25, 0.6)]
 	var homes := [Vector3(3.0, 0, -3.0), Vector3(4.0, 0, 0.1), Vector3(3.3, 0, 3.4)]
 	for i in 3:
 		for side in [-1.0, 1.0]:
 			var flip := Vector3(side, 1, 1)
-			# each bone along its own y, hip (or knee) end at -y; _bone stretches it between the joints
-			var femur := Node3D.new()
-			add_child(femur)
-			var fv := VOX.new(0.06, 140 + i * 2 + int(side))
-			fv.tint = N_LEG
-			fv.tube([Vector3(0, -FEMUR * 0.5, 0), Vector3(0, FEMUR * 0.5, 0)], 0.24, 0.16, LEG)
-			fv.ball(Vector3(0, FEMUR * 0.5, 0), Vector3.ONE * 0.19, LEG)
-			fv.build(femur)
-			var tibia := Node3D.new()
-			add_child(tibia)
-			var tv := VOX.new(0.045, 150 + i * 2 + int(side))
-			tv.tint = N_LEG
-			tv.tube([Vector3(0, -TIBIA * 0.5, 0), Vector3(0, TIBIA * 0.5, 0)], 0.15, 0.05, LEG)
-			tv.tint = N_THORN
-			for k in 6:
-				var y := -TIBIA * 0.5 + (k + 1) * TIBIA / 7.0
-				var r := lerpf(0.15, 0.05, (k + 1) / 7.0)
-				tv.tube([Vector3(r, y, 0), Vector3(r + 0.26, y - 0.12, 0)], 0.06, 0.025, THORN)
-				tv.tube([Vector3(-r, y, 0), Vector3(-r - 0.19, y - 0.1, 0)], 0.05, 0.025, THORN)
-			for e in [-1.0, 1.0]:
-				tv.tube([Vector3(0, TIBIA * 0.5, 0), Vector3(e * 0.15, TIBIA * 0.5 + 0.05, -0.2 * e)], 0.06, 0.025, THORN)
-			tv.build(tibia)
+			var femur := _mesh(_cyl(0.2, 0.3, FEMUR, 8), mat, Vector3.ZERO, self)
+			var tibia := _mesh(_cyl(0.05, 0.2, TIBIA, 8), mat, Vector3.ZERO, self)
+			_mesh(_sph(0.27, 0.54), mat, Vector3(0, FEMUR * 0.5, 0), femur)
+			for k in 5:
+				for e in [-1.0, 1.0]:
+					var sp := _mesh(_cyl(0.0, 0.06, 0.34, 5), thorn, Vector3(e * 0.17, -TIBIA * 0.35 + k * 0.45, 0), tibia)
+					sp.rotation.z = -e * 1.2
 			legs.append({"hip": hips[i] * flip, "home": homes[i] * flip, "foot": Vector3.ZERO, "from": Vector3.ZERO, "to": Vector3.ZERO,
 				"k": 1.0, "set": (i + (0 if side > 0.0 else 1)) % 2, "femur": femur, "tibia": tibia, "planted": false})
 
@@ -581,7 +279,6 @@ func _build_legs() -> void:
 # ---------------------------------------------------------------- legs
 
 func _bone(mi: Node3D, a: Vector3, b: Vector3, length: float) -> void:
-
 	var y := b - a
 	var l := maxf(y.length(), 0.01)
 	y /= l
